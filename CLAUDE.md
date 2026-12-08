@@ -13,12 +13,12 @@ make testset     # gls-build-testset; never overwrites data/testset.jsonl withou
 make run         # gls-run: V1 to V8, writes results/runs/V*.jsonl and results/variants.csv
 make tune        # gls-tune: threshold grid on the 10 split=tune questions (uses stored V5 outputs)
 uv run gls-run --dry-run   # retrieval metrics + count/cost of uncached LLM calls, no API calls
-make viewer      # results/viewer.html (not committed): questions, answers, full contracts
+make viewer      # results/viewer.html (committed, about 5 MB): questions, answers, full contracts
 make label       # gls-label: the user labels the 60 V4/V8 items blind into data/labels.jsonl (resumable)
 make judge       # gls-judge: DeepEval faithfulness + DAG per judge model (2 runs each) + entailment
 uv run gls-judge --dry-run           # estimated calls/cost from earlier scored tasks; no API calls
 uv run gls-judge --limit 2 --runs 1  # a small paid sample to measure cost per task
-make report      # gls-agreement (agreement.json/csv, disagreements.md) then gls-report (README)
+make report      # gls-agreement (agreement.json/csv, disagreements.md) then gls-report (results/report.md)
 ```
 
 ## Layout
@@ -28,7 +28,7 @@ mapping), `index.py`, `retrieve.py` (BM25, dense, RRF, rerank), `llm.py` (OpenRo
 cache), `generate.py` (prompts, cited-answer schema), `verify.py` (citation validator, NLI check,
 gates), `pipeline.py` (ladder, run, tune), `metrics.py`, `testset.py`, `viewer.py` (+
 `viewer_template.html`). P1: `items.py` (the 60 blind V4/V8 items, seeded order), `label.py`,
-`judges.py`, `agreement.py`, `report.py` (fills README between the `report:start`/`report:end` markers).
+`judges.py`, `agreement.py`, `report.py` (writes `results/report.md`; the README links to it).
 
 ## Conventions
 

@@ -1,8 +1,8 @@
-"""gls-report: write the results tables, key findings and limitations into README.md.
+"""gls-report: write the evaluation report (results tables, key findings, limitations) to results/report.md.
 
 Reads results/variants.csv, results/run_meta.json and, once the judges have run, results/agreement.json
-and results/judges_meta.json; the hand-label sections appear only if labels exist. Everything between
-the report markers in the README is regenerated; the rest of the README is left as it is.
+and results/judges_meta.json; the hand-label sections appear only if labels exist. The whole file is
+regenerated on every run.
 """
 
 from __future__ import annotations
@@ -14,10 +14,8 @@ from pathlib import Path
 import click
 
 from gls.agreement import METRICS, MODELS
-from gls.config import ROOT, load_config
+from gls.config import load_config
 
-START, END = "<!-- report:start -->", "<!-- report:end -->"
-README = ROOT / "README.md"
 VARIANT_NAMES = {
     "V1": "BM25, plain answer",
     "V2": "dense, plain answer",
@@ -348,6 +346,13 @@ def report(results: Path) -> str:
     a = read_json(results / "agreement.json")
     judges_meta = read_json(results / "judges_meta.json")
     out = [
+        "# Grounded legal search experiments: evaluation report",
+        "",
+        "Written by `gls-report` from the files in `results/`; do not edit by hand. The setup and how to "
+        "run it are in the [README](../README.md). Every judge disagreement is listed in "
+        "[disagreements.md](disagreements.md), and [viewer.html](viewer.html) (download it and open it "
+        "in a browser) shows every question, answer and full contract.",
+        "",
         "## Results",
         "",
         "Recall and MRR are over the 20 answerable questions. Correct decline is over the 10 unanswerable "
@@ -375,17 +380,10 @@ def report(results: Path) -> str:
     return "\n".join(out)
 
 
-def replace_section(readme: str, body: str) -> str:
-    if START not in readme or END not in readme:
-        raise click.ClickException(f"README.md needs the markers {START} and {END}")
-    head, rest = readme.split(START, 1)
-    _, tail = rest.split(END, 1)
-    return f"{head}{START}\n{body}\n{END}{tail}"
-
-
 @click.command()
 def main() -> None:
-    """Regenerate the results section of README.md."""
+    """Regenerate results/report.md."""
     cfg = load_config()
-    README.write_text(replace_section(README.read_text(), report(cfg.paths.results)))
-    click.echo(f"Updated {README}")
+    path = cfg.paths.results / "report.md"
+    path.write_text(report(cfg.paths.results) + "\n")
+    click.echo(f"Wrote {path}")

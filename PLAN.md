@@ -20,7 +20,7 @@ Keep the code simple and readable.
 2. An ablation that adds one component at a time and measures what each adds.
 3. A 30-question test set with gold evidence, including questions with no answer.
 4. My own labels on two variants, and agreement between my labels and three automatic checks: DeepEval faithfulness, a DeepEval DAG metric, and the pipeline's own entailment check.
-5. A README with the results tables and five key findings.
+5. A report (`results/report.md`, linked from the README) with the results tables and five key findings.
 
 ## Data: CUAD
 
@@ -54,7 +54,7 @@ Use templates per category to write the questions, then print them for me to edi
 ```
 PLAN.md
 CLAUDE.md
-README.md                 # results tables (auto-filled) and key findings
+README.md                 # overview, setup and how to run; links to results/report.md
 pyproject.toml
 Makefile                  # install, test, index, testset, run, label, judge, report
 .env.example
@@ -72,10 +72,10 @@ src/gls/
   judges.py               # DeepEval faithfulness, DeepEval DAG, own entailment judge
   agreement.py            # agreement, Cohen's kappa, confusion matrices
   agent.py                # P2: Pydantic AI agent
-  report.py               # README tables and key findings
+  report.py               # results/report.md: tables, key findings, limitations
 tests/
 data/                     # testset.jsonl, labels.jsonl (committed); indexes (not committed)
-results/                  # per-variant outputs and metrics (committed)
+results/                  # per-variant outputs, metrics, report.md, viewer.html (committed)
 ```
 
 ## P0: pipeline, test set and automatic metrics
@@ -166,7 +166,7 @@ V6 to V8 post-process the same V5 generations, so they cost nothing extra and di
 - Step limit (for example 6 tool calls) and a token budget.
 - Compare with V8 on the same 30 questions: the automatic metrics above, average tool calls, tokens, cost and latency per question. Report where the agent did better (for example vague contract names that need a lookup) and where it did worse.
 
-## Report (`report.py` -> README)
+## Report (`report.py` -> `results/report.md`)
 
 1. **Retrieval table:** V1 to V4, recall@10, MRR.
 2. **Answer table:** V4 to V8, citation validity, automatic faithfulness, correct abstention, wrong abstention, cost and latency per question.
