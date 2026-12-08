@@ -1,0 +1,503 @@
+{
+ "labels": null,
+ "raters": {
+  "faithfulness/pro": {
+   "label": "DeepEval faithfulness \u00b7 DeepSeek V4 Pro",
+   "threshold": 0.5,
+   "errors": 0,
+   "pass_rate": {
+    "all": 0.967,
+    "V4": 0.933,
+    "V8": 1.0
+   },
+   "stability": {
+    "n": 60,
+    "same_verdict": 0.95,
+    "same_score": 0.933
+   }
+  },
+  "faithfulness/kimi": {
+   "label": "DeepEval faithfulness \u00b7 Kimi K3",
+   "threshold": 0.5,
+   "errors": 0,
+   "pass_rate": {
+    "all": 1.0,
+    "V4": 1.0,
+    "V8": 1.0
+   },
+   "stability": {
+    "n": 60,
+    "same_verdict": 1.0,
+    "same_score": 1.0
+   }
+  },
+  "dag/pro": {
+   "label": "DeepEval DAG \u00b7 DeepSeek V4 Pro",
+   "threshold": 0.7,
+   "errors": 0,
+   "pass_rate": {
+    "all": 0.583,
+    "V4": 0.4,
+    "V8": 0.767
+   },
+   "stability": {
+    "n": 60,
+    "same_verdict": 0.95,
+    "same_score": 0.95
+   }
+  },
+  "dag/kimi": {
+   "label": "DeepEval DAG \u00b7 Kimi K3",
+   "threshold": 0.7,
+   "errors": 0,
+   "pass_rate": {
+    "all": 0.6,
+    "V4": 0.4,
+    "V8": 0.8
+   },
+   "stability": {
+    "n": 60,
+    "same_verdict": 0.983,
+    "same_score": 0.983
+   }
+  },
+  "entailment_v7/nli": {
+   "label": "Entailment check (V7 premise)",
+   "threshold": 0.5,
+   "errors": 0,
+   "pass_rate": {
+    "all": 0.883,
+    "V4": 0.767,
+    "V8": 1.0
+   },
+   "stability": null
+  },
+  "entailment_shown/nli": {
+   "label": "Entailment check (all excerpts)",
+   "threshold": 0.5,
+   "errors": 0,
+   "pass_rate": {
+    "all": 0.867,
+    "V4": 0.767,
+    "V8": 0.967
+   },
+   "stability": null
+  }
+ },
+ "between_models": {
+  "faithfulness/pro vs faithfulness/kimi": {
+   "metric": "faithfulness",
+   "a": "faithfulness/pro",
+   "b": "faithfulness/kimi",
+   "slices": {
+    "all": {
+     "n": 60,
+     "agreement": 0.967,
+     "kappa": 0.0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 2,
+     "tn": 58
+    },
+    "V4": {
+     "n": 30,
+     "agreement": 0.933,
+     "kappa": 0.0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 2,
+     "tn": 28
+    },
+    "V8": {
+     "n": 30,
+     "agreement": 1.0,
+     "kappa": null,
+     "precision": null,
+     "recall": null,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 30
+    },
+    "answered": {
+     "n": 31,
+     "agreement": 1.0,
+     "kappa": null,
+     "precision": null,
+     "recall": null,
+     "tp": 0,
+     "fp": 0,
+     "fn": 0,
+     "tn": 31
+    },
+    "declined": {
+     "n": 29,
+     "agreement": 0.931,
+     "kappa": 0.0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 2,
+     "tn": 27
+    }
+   },
+   "same_score": 0.95,
+   "sweep": [
+    {
+     "threshold": 0.3,
+     "n": 60,
+     "agreement": 0.967,
+     "kappa": 0.0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 2,
+     "tn": 58
+    },
+    {
+     "threshold": 0.5,
+     "n": 60,
+     "agreement": 0.967,
+     "kappa": 0.0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 2,
+     "tn": 58
+    },
+    {
+     "threshold": 0.7,
+     "n": 60,
+     "agreement": 0.967,
+     "kappa": 0.0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 2,
+     "tn": 58
+    },
+    {
+     "threshold": 0.8,
+     "n": 60,
+     "agreement": 0.967,
+     "kappa": 0.0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 2,
+     "tn": 58
+    },
+    {
+     "threshold": 0.9,
+     "n": 60,
+     "agreement": 0.95,
+     "kappa": 0.0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 3,
+     "tn": 57
+    },
+    {
+     "threshold": 1.0,
+     "n": 60,
+     "agreement": 0.95,
+     "kappa": 0.0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0,
+     "fp": 0,
+     "fn": 3,
+     "tn": 57
+    }
+   ]
+  },
+  "dag/pro vs dag/kimi": {
+   "metric": "dag",
+   "a": "dag/pro",
+   "b": "dag/kimi",
+   "slices": {
+    "all": {
+     "n": 60,
+     "agreement": 0.95,
+     "kappa": 0.897,
+     "precision": 0.958,
+     "recall": 0.92,
+     "tp": 23,
+     "fp": 1,
+     "fn": 2,
+     "tn": 34
+    },
+    "V4": {
+     "n": 30,
+     "agreement": 1.0,
+     "kappa": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tp": 18,
+     "fp": 0,
+     "fn": 0,
+     "tn": 12
+    },
+    "V8": {
+     "n": 30,
+     "agreement": 0.9,
+     "kappa": 0.706,
+     "precision": 0.833,
+     "recall": 0.714,
+     "tp": 5,
+     "fp": 1,
+     "fn": 2,
+     "tn": 22
+    },
+    "answered": {
+     "n": 31,
+     "agreement": 0.903,
+     "kappa": 0.793,
+     "precision": 0.947,
+     "recall": 0.9,
+     "tp": 18,
+     "fp": 1,
+     "fn": 2,
+     "tn": 10
+    },
+    "declined": {
+     "n": 29,
+     "agreement": 1.0,
+     "kappa": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tp": 5,
+     "fp": 0,
+     "fn": 0,
+     "tn": 24
+    }
+   },
+   "same_score": 0.95,
+   "sweep": [
+    {
+     "threshold": 0.2,
+     "n": 60,
+     "agreement": 1.0,
+     "kappa": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tp": 5,
+     "fp": 0,
+     "fn": 0,
+     "tn": 55
+    },
+    {
+     "threshold": 0.3,
+     "n": 60,
+     "agreement": 1.0,
+     "kappa": 1.0,
+     "precision": 1.0,
+     "recall": 1.0,
+     "tp": 22,
+     "fp": 0,
+     "fn": 0,
+     "tn": 38
+    },
+    {
+     "threshold": 0.6,
+     "n": 60,
+     "agreement": 0.983,
+     "kappa": 0.964,
+     "precision": 0.957,
+     "recall": 1.0,
+     "tp": 22,
+     "fp": 1,
+     "fn": 0,
+     "tn": 37
+    },
+    {
+     "threshold": 1.0,
+     "n": 60,
+     "agreement": 0.95,
+     "kappa": 0.897,
+     "precision": 0.958,
+     "recall": 0.92,
+     "tp": 23,
+     "fp": 1,
+     "fn": 2,
+     "tn": 34
+    }
+   ]
+  }
+ },
+ "pairs": [
+  {
+   "a": "faithfulness/pro",
+   "b": "faithfulness/kimi",
+   "n": 60,
+   "agreement": 0.967,
+   "kappa": 0.0
+  },
+  {
+   "a": "faithfulness/pro",
+   "b": "dag/pro",
+   "n": 60,
+   "agreement": 0.583,
+   "kappa": 0.013
+  },
+  {
+   "a": "faithfulness/pro",
+   "b": "dag/kimi",
+   "n": 60,
+   "agreement": 0.6,
+   "kappa": 0.016
+  },
+  {
+   "a": "faithfulness/pro",
+   "b": "entailment_v7/nli",
+   "n": 60,
+   "agreement": 0.85,
+   "kappa": -0.055
+  },
+  {
+   "a": "faithfulness/pro",
+   "b": "entailment_shown/nli",
+   "n": 60,
+   "agreement": 0.833,
+   "kappa": -0.056
+  },
+  {
+   "a": "faithfulness/kimi",
+   "b": "dag/pro",
+   "n": 60,
+   "agreement": 0.583,
+   "kappa": 0.0
+  },
+  {
+   "a": "faithfulness/kimi",
+   "b": "dag/kimi",
+   "n": 60,
+   "agreement": 0.6,
+   "kappa": 0.0
+  },
+  {
+   "a": "faithfulness/kimi",
+   "b": "entailment_v7/nli",
+   "n": 60,
+   "agreement": 0.883,
+   "kappa": 0.0
+  },
+  {
+   "a": "faithfulness/kimi",
+   "b": "entailment_shown/nli",
+   "n": 60,
+   "agreement": 0.867,
+   "kappa": 0.0
+  },
+  {
+   "a": "dag/pro",
+   "b": "dag/kimi",
+   "n": 60,
+   "agreement": 0.95,
+   "kappa": 0.897
+  },
+  {
+   "a": "dag/pro",
+   "b": "entailment_v7/nli",
+   "n": 60,
+   "agreement": 0.7,
+   "kappa": 0.312
+  },
+  {
+   "a": "dag/pro",
+   "b": "entailment_shown/nli",
+   "n": 60,
+   "agreement": 0.683,
+   "kappa": 0.278
+  },
+  {
+   "a": "dag/kimi",
+   "b": "entailment_v7/nli",
+   "n": 60,
+   "agreement": 0.717,
+   "kappa": 0.331
+  },
+  {
+   "a": "dag/kimi",
+   "b": "entailment_shown/nli",
+   "n": 60,
+   "agreement": 0.7,
+   "kappa": 0.297
+  },
+  {
+   "a": "entailment_v7/nli",
+   "b": "entailment_shown/nli",
+   "n": 60,
+   "agreement": 0.983,
+   "kappa": 0.924
+  }
+ ],
+ "dag_wrong_refusals": [
+  {
+   "item": "i30",
+   "qid": "q24",
+   "variant": "V8",
+   "kind": "absent",
+   "v5_answered": false,
+   "models": [
+    "pro",
+    "kimi"
+   ]
+  },
+  {
+   "item": "i31",
+   "qid": "q12",
+   "variant": "V8",
+   "kind": "answerable",
+   "v5_answered": true,
+   "models": [
+    "pro",
+    "kimi"
+   ]
+  },
+  {
+   "item": "i34",
+   "qid": "q03",
+   "variant": "V8",
+   "kind": "answerable",
+   "v5_answered": true,
+   "models": [
+    "pro",
+    "kimi"
+   ]
+  },
+  {
+   "item": "i42",
+   "qid": "q07",
+   "variant": "V8",
+   "kind": "answerable",
+   "v5_answered": true,
+   "models": [
+    "pro",
+    "kimi"
+   ]
+  },
+  {
+   "item": "i47",
+   "qid": "q24",
+   "variant": "V4",
+   "kind": "absent",
+   "v5_answered": false,
+   "models": [
+    "pro",
+    "kimi"
+   ]
+  }
+ ]
+}

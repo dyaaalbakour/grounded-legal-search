@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grounded legal search: answer viewer</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --line: #e3e6ea; --ink: #16191d; --muted: #646b75;
+    --accent: #2457d6; --accent-soft: #eaf0fd; --good: #15803d; --bad: #c62828; --unchecked: #5b8def;
+    --gold: #fde68a; --quote: #bbf7d0; --both: #d9f99d; --shown: #e6f1fb;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         color: var(--ink); background: var(--bg); display: flex; flex-direction: column; }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 10px 16px; background: var(--panel);
+           border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 15px; margin: 0; }
+  header .meta { color: var(--muted); font-size: 12px; }
+  header .keys { margin-left: auto; color: var(--muted); font-size: 12px; }
+  kbd { font: 11px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px;
+        border-radius: 4px; padding: 0 4px; background: #fafafa; }
+  .layout { flex: 1; min-height: 0; display: grid; grid-template-columns: 290px minmax(440px, 1fr) minmax(400px, 1fr); }
+  aside, #detail, #doc { min-height: 0; overflow: auto; }
+  aside { background: var(--panel); border-right: 1px solid var(--line); }
+  #detail { padding: 0 16px 16px; }
+  #doc { background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; overflow: hidden; }
+
+  .filters { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px; flex-wrap: wrap; padding: 8px;
+             background: var(--panel); border-bottom: 1px solid var(--line); }
+  button { font: inherit; font-size: 12px; cursor: pointer; border: 1px solid var(--line); background: var(--panel);
+           border-radius: 6px; padding: 3px 8px; color: var(--ink); }
+  button:hover { border-color: #b8c0cc; }
+  button.sel { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+  .qitem { padding: 8px 10px; border-bottom: 1px solid var(--line); cursor: pointer; border-left: 3px solid transparent; }
+  .qitem:hover { background: #fafbfc; }
+  .qitem.sel { background: var(--accent-soft); border-left-color: var(--accent); }
+  .qitem .top { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+  .qitem .text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; }
+  .dots { display: flex; gap: 2px; margin-left: auto; }
+  .dot { width: 9px; height: 9px; border-radius: 2px; background: #cfd5dd; }
+  .dot.good { background: var(--good); } .dot.bad { background: var(--bad); } .dot.unchecked { background: var(--unchecked); }
+
+  .chip { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; line-height: 18px;
+          border: 1px solid var(--line); background: #f2f4f7; color: var(--muted); white-space: nowrap; }
+  .chip.answerable { background: #eef6ee; color: #23692f; border-color: #cfe5d2; }
+  .chip.absent { background: #fff5e6; color: #8a5300; border-color: #f2dcb6; }
+  .chip.out_of_corpus { background: #f6eefc; color: #6b2f96; border-color: #e3d1f2; }
+  .chip.tune { background: #eef2ff; color: #3b4cb8; border-color: #d5dcfb; }
+
+  .vbar { position: sticky; top: 0; z-index: 2; display: flex; gap: 4px; flex-wrap: wrap; padding: 10px 0;
+          background: var(--bg); }
+  .vbar button { display: flex; align-items: center; gap: 5px; }
+  .vbar .ico { font-weight: 700; }
+  .ico.good { color: var(--good); } .ico.bad { color: var(--bad); } .ico.unchecked { color: var(--unchecked); }
+  .vdesc { color: var(--muted); font-size: 12px; margin: -4px 0 10px; }
+
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin-bottom: 12px; }
+  .card h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 8px;
+             display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .card h3 { font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+  .qtext { font-size: 15px; margin: 0 0 8px; }
+  .row { margin: 4px 0; font-size: 13px; }
+  .label { color: var(--muted); }
+  a.link { color: var(--accent); cursor: pointer; text-decoration: none; }
+  a.link:hover { text-decoration: underline; }
+  blockquote.goldq { margin: 6px 0; padding: 6px 10px; background: #fffbea; border-left: 3px solid #e7b93a; font-size: 13px; }
+
+  .status { font-weight: 600; margin-bottom: 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .status.answered { color: var(--good); } .status.declined { color: var(--bad); }
+  .verdict { font-weight: 500; font-size: 12px; padding: 1px 8px; border-radius: 6px; }
+  .verdict.good { background: #e8f5ea; color: var(--good); } .verdict.bad { background: #fdecec; color: var(--bad); }
+  .verdict.unchecked { background: #edf3fe; color: #2f5fc4; }
+  .sentence { padding: 7px 0; border-top: 1px dashed var(--line); }
+  .sentence:first-of-type { border-top: 0; }
+  .sentence .meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 3px; font-size: 12px; }
+  .quote { margin: 4px 0 0; padding: 2px 8px; border-left: 3px solid #4cb86a; color: #2f3640; font-size: 13px; font-style: italic; }
+  .quote.invalid { border-left-color: var(--bad); color: var(--bad); text-decoration: line-through; }
+  .cid { font: 11px ui-monospace, Menlo, monospace; padding: 0 5px; border-radius: 4px; background: #f2f4f7;
+         border: 1px solid var(--line); cursor: pointer; white-space: nowrap; }
+  .cid:hover { border-color: var(--accent); color: var(--accent); }
+  .cid.invalid { color: var(--bad); text-decoration: line-through; }
+  .badge { font-size: 11px; padding: 0 6px; border-radius: 4px; border: 1px solid currentColor; }
+  .badge.ok { color: var(--good); } .badge.low { color: var(--bad); }
+  .removed { margin-top: 8px; padding: 8px 10px; background: #fff7f7; border: 1px solid #f3d3d3; border-radius: 6px; }
+  .removed .item { font-size: 13px; padding: 3px 0; }
+  .removed s { color: #7c2f2f; }
+  .removed .why { display: block; font-size: 12px; color: var(--bad); }
+  .explain { font-size: 13px; color: #39414b; }
+  .usage { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  details { margin-top: 8px; font-size: 12px; }
+  details pre { white-space: pre-wrap; background: #f6f7f9; border: 1px solid var(--line); border-radius: 6px; padding: 8px; max-height: 300px; overflow: auto; }
+
+  table.ret { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.ret th { text-align: left; color: var(--muted); font-weight: 500; padding: 2px 6px; }
+  table.ret td { padding: 4px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  table.ret tr.body { cursor: pointer; }
+  table.ret tr.body:hover td { background: #fafbfc; }
+  table.ret tr.shown td { background: #f3f8fd; }
+  table.ret tr.rest { display: none; }
+  table.ret.all tr.rest { display: table-row; }
+  table.ret tr.cut td { border-top: 2px solid #9fb4d6; }
+  .tag { font-size: 11px; padding: 0 5px; border-radius: 4px; margin-left: 4px; }
+  .tag.gold { background: var(--gold); } .tag.cited { background: var(--quote); }
+  .other { color: var(--bad); font-size: 11px; }
+  .chunktext { white-space: pre-wrap; font: 12px/1.5 Georgia, "Times New Roman", serif; background: #fbfbfc;
+               border: 1px solid var(--line); padding: 8px; border-radius: 6px; margin-top: 6px; max-height: 280px; overflow: auto; cursor: text; }
+
+  .dochead { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+  .dochead .controls { display: flex; gap: 8px; align-items: center; }
+  .dochead select { flex: 1; min-width: 0; font: inherit; font-size: 12px; padding: 3px; }
+  .dochead .title { font-size: 12px; color: var(--muted); }
+  .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+  .legend .l-gold::before { background: var(--gold); } .legend .l-shown::before { background: var(--shown); }
+  .legend .l-quote::before { background: var(--quote); } .legend .l-focus::before { border: 2px solid var(--accent); background: transparent; }
+  #doc-body { flex: 1; overflow: auto; padding: 12px 18px 40px; white-space: pre-wrap; font: 13px/1.6 Georgia, "Times New Roman", serif; }
+  .gold { background: var(--gold); }
+  .shown { background: var(--shown); }
+  .quote-hl { background: var(--quote); }
+  .gold.quote-hl { background: var(--both); }
+  .focus { border-bottom: 2px solid var(--accent); }
+  .bound { font: 10px/1 ui-monospace, Menlo, monospace; color: #fff; background: #8b97a8; border-radius: 3px; padding: 1px 3px; margin: 0 2px; white-space: nowrap; }
+  .empty { color: var(--muted); font-style: italic; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Grounded legal search: answer viewer</h1>
+  <span class="meta" id="meta"></span>
+  <span class="keys"><kbd>↑</kbd><kbd>↓</kbd> question · <kbd>←</kbd><kbd>→</kbd> variant</span>
+</header>
+<div class="layout">
+  <aside>
+    <div class="filters" id="filters"></div>
+    <div id="qlist"></div>
+  </aside>
+  <section id="detail">
+    <div class="vbar" id="vbar"></div>
+    <div class="vdesc" id="vdesc"></div>
+    <div class="card" id="question"></div>
+    <div class="card" id="answer"></div>
+    <div class="card" id="retrieved"></div>
+  </section>
+  <section id="doc">
+    <div class="dochead">
+      <div class="controls">
+        <select id="docselect" aria-label="Contract"></select>
+        <label style="font-size:12px;white-space:nowrap"><input type="checkbox" id="bounds"> chunk boundaries</label>
+      </div>
+      <div class="title" id="doctitle"></div>
+      <div class="legend"><span class="l-gold">gold span</span><span class="l-shown">chunks shown to the model</span><span class="l-quote">quotes the answer cites</span><span class="l-focus">selected</span></div>
+    </div>
+    <div id="doc-body"></div>
+  </section>
+</div>
+
+<script id="data" type="application/json">/*__DATA__*/</script>
+<script>
+const DATA = JSON.parse(document.getElementById("data").textContent);
+const VARIANTS = Object.keys(DATA.meta.variants);
+const QUESTIONS = DATA.questions;
+const QBY = Object.fromEntries(QUESTIONS.map(q => [q.qid, q]));
+const THRESHOLD = DATA.meta.verify.entailment_threshold;
+const KINDS = { all: "All", answerable: "Answerable", absent: "Absent", out_of_corpus: "Out of corpus" };
+const EXPECTED = {
+  answerable: "should answer from the contract",
+  absent: "should say the contract does not appear to contain it",
+  out_of_corpus: "should abstain: the contract or topic is not in the corpus",
+};
+const CHUNKS_BY_CONTRACT = {};
+for (const [id, [contract, start, end]] of Object.entries(DATA.chunks)) {
+  (CHUNKS_BY_CONTRACT[contract] ||= []).push({ id, start, end });
+}
+const CONTRACT_IDS = Object.keys(DATA.contracts).sort((a, b) => DATA.contracts[a].name.localeCompare(DATA.contracts[b].name));
+
+const state = { qid: QUESTIONS[0].qid, variant: "V8", kind: "all", doc: null, focus: null, bounds: false, expanded: new Set(), showAll: false };
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const rec = () => DATA.records[state.qid][state.variant];
+const chunk = id => { const c = DATA.chunks[id]; return c ? { id, contract: c[0], start: c[1], end: c[2] } : null; };
+const shortId = id => id.split("#")[1] ? "#" + id.split("#")[1] : id;
+const visible = () => QUESTIONS.filter(q => state.kind === "all" || q.kind === state.kind);
+
+function fmtScore(x, mode) {
+  if (mode === "bm25") return x.toFixed(1);
+  if (mode === "hybrid") return x.toFixed(4);
+  return x.toFixed(3);
+}
+
+function verdictText(r, q) {
+  if (q.kind !== "answerable") return r.status === "declined" ? "✓ correctly declined" : "✗ should have declined";
+  if (r.status === "declined") return "✗ wrong decline";
+  if (r.verdict === "unchecked") return "plain answer: not auto-checked";
+  return r.verdict === "good" ? "✓ a quote overlaps the gold span" : "✗ no quote overlaps the gold span";
+}
+const icon = v => ({ good: "✓", bad: "✗", unchecked: "•" }[v] || "");
+
+// Render text with highlight ranges [{s, e, cls}] and zero-width inserts [{at, html}].
+function renderText(text, ranges, inserts = [], offset = 0) {
+  const points = new Set([0, text.length]);
+  const local = ranges.map(r => ({ s: Math.max(0, r.s - offset), e: Math.min(text.length, r.e - offset), cls: r.cls })).filter(r => r.e > r.s);
+  local.forEach(r => { points.add(r.s); points.add(r.e); });
+  const ins = {};
+  inserts.forEach(i => { const at = i.at - offset; if (at >= 0 && at <= text.length) { points.add(at); (ins[at] ||= []).push(i.html); } });
+  const sorted = [...points].sort((a, b) => a - b);
+  let html = "";
+  for (let i = 0; i < sorted.length; i++) {
+    const a = sorted[i];
+    if (ins[a]) html += ins[a].join("");
+    if (i + 1 >= sorted.length) break;
+    const b = sorted[i + 1];
+    const classes = [...new Set(local.filter(r => r.s <= a && r.e >= b).map(r => r.cls))];
+    const piece = esc(text.slice(a, b));
+    html += classes.length ? `<span class="${classes.join(" ")}">${piece}</span>` : piece;
+  }
+  return html;
+}
+
+function highlightRanges(contractId) {
+  const q = QBY[state.qid], r = rec(), ranges = [];
+  if (q.gold && q.contract_id === contractId) ranges.push({ s: q.gold.start, e: q.gold.end, cls: "gold" });
+  r.retrieved.slice(0, r.shown_k).forEach(([id]) => {
+    const c = chunk(id);
+    if (c && c.contract === contractId) ranges.push({ s: c.start, e: c.end, cls: "shown" });
+  });
+  r.sentences.forEach(s => (s.spans || []).forEach(([cid, a, b]) => { if (cid === contractId) ranges.push({ s: a, e: b, cls: "quote-hl" }); }));
+  return ranges;
+}
+
+function renderMeta() {
+  const m = DATA.meta;
+  $("meta").textContent = `${m.questions} questions · generator ${m.generator} via ${m.providers_seen.join(", ")} · ` +
+    `entailment ≥ ${m.verify.entailment_threshold}, rerank gate ${m.verify.rerank_threshold} · run cost $${m.total_cost_usd} · built ${m.built}`;
+}
+
+function renderFilters() {
+  $("filters").innerHTML = Object.entries(KINDS).map(([k, label]) => {
+    const n = k === "all" ? QUESTIONS.length : QUESTIONS.filter(q => q.kind === k).length;
+    return `<button data-kind="${k}" class="${state.kind === k ? "sel" : ""}">${label} (${n})</button>`;
+  }).join("");
+}
+
+function renderList() {
+  $("qlist").innerHTML = visible().map(q => {
+    const dots = VARIANTS.map(v => `<span class="dot ${DATA.records[q.qid][v].verdict}" title="${v}: ${esc(verdictText(DATA.records[q.qid][v], q))}"></span>`).join("");
+    return `<div class="qitem ${q.qid === state.qid ? "sel" : ""}" data-qid="${q.qid}">
+      <div class="top"><b>${q.qid}</b><span class="chip ${q.kind}">${KINDS[q.kind]}</span>${q.split === "tune" ? '<span class="chip tune">tune</span>' : ""}<span class="dots">${dots}</span></div>
+      <div class="text">${esc(q.question)}</div></div>`;
+  }).join("");
+  const sel = document.querySelector(".qitem.sel");
+  if (sel) sel.scrollIntoView({ block: "nearest" });
+}
+
+function renderVariantBar() {
+  const q = QBY[state.qid];
+  $("vbar").innerHTML = VARIANTS.map(v => {
+    const r = DATA.records[q.qid][v];
+    return `<button data-variant="${v}" class="${v === state.variant ? "sel" : ""}" title="${esc(DATA.meta.variants[v])}: ${esc(verdictText(r, q))}">
+      ${v}<span class="ico ${r.verdict}">${icon(r.verdict)}</span></button>`;
+  }).join("");
+  $("vdesc").textContent = `${state.variant}: ${DATA.meta.variants[state.variant]}`;
+}
+
+function renderQuestion() {
+  const q = QBY[state.qid], r = rec();
+  const goldRank = r.retrieved.findIndex(([id]) => q.gold_chunk_ids.includes(id));
+  let h = `<h2>${q.qid} <span class="chip ${q.kind}">${KINDS[q.kind]}</span> <span class="chip ${q.split === "tune" ? "tune" : ""}">${q.split}</span>${q.category ? ` <span class="chip">${esc(q.category)}</span>` : ""}</h2>`;
+  h += `<p class="qtext">${esc(q.question)}</p>`;
+  if (q.contract_id) h += `<div class="row"><span class="label">Contract:</span> <a class="link" data-doc="${q.contract_id}">${esc(q.contract_name)}</a> <span class="cid" data-doc="${q.contract_id}">${q.contract_id}</span></div>`;
+  if (q.note) h += `<div class="row"><span class="label">Note:</span> ${esc(q.note)}</div>`;
+  h += `<div class="row"><span class="label">Correct behaviour:</span> ${EXPECTED[q.kind]}</div>`;
+  if (q.gold) {
+    h += `<div class="row"><span class="label">Gold span</span> · <a class="link" data-gold="1">show in document</a></div><blockquote class="goldq">${esc(q.gold.text)}</blockquote>`;
+    h += `<div class="row"><span class="label">Gold chunks:</span> ${q.gold_chunk_ids.map(id => `<span class="cid" data-chunk="${id}">${shortId(id)}</span>`).join(" ")}
+      · <span class="label">rank in ${r.mode} retrieval:</span> ${goldRank >= 0 ? `<b>${goldRank + 1}</b>${goldRank < r.shown_k ? " (shown to the model)" : " (not shown)"}` : "not in the top " + r.retrieved.length}</div>`;
+  }
+  $("question").innerHTML = h;
+}
+
+function sentenceHtml(s, withScores) {
+  const invalid = new Set(s.invalid_ids || []);
+  const badQuotes = new Set(s.invalid_quotes || []);
+  const ids = (s.chunk_ids || []).map(id => `<span class="cid ${invalid.has(id) ? "invalid" : ""}" data-chunk="${esc(id)}" title="${invalid.has(id) ? "invalid citation" : esc(id)}">${esc(shortId(id))}</span>`).join(" ");
+  const scores = [];
+  if (withScores && s.support != null) scores.push(`<span class="badge ${s.support >= THRESHOLD ? "ok" : "low"}" title="Automatic faithfulness: max P(entailment) of the sentence over the chunks shown">support ${s.support.toFixed(2)}</span>`);
+  if (withScores && s.entailment != null) scores.push(`<span class="badge ${s.entailment >= THRESHOLD ? "ok" : "low"}" title="V7 check: P(entailment) given the sentence's quotes">entail ${s.entailment.toFixed(2)}</span>`);
+  const quotes = (s.quotes || []).map(qt => `<div class="quote ${badQuotes.has(qt) ? "invalid" : ""}">“${esc(qt)}”</div>`).join("");
+  const plain = ["V1", "V2", "V3", "V4"].includes(state.variant);
+  const cites = ids || `<span class="label">${plain ? "plain answer, no citations" : "no citation"}</span>`;
+  return `<div class="sentence"><div>${esc(s.text)}</div><div class="meta">${cites} ${scores.join(" ")}</div>${quotes}</div>`;
+}
+
+function renderAnswer() {
+  const q = QBY[state.qid], r = rec(), v = state.variant;
+  let h = `<h2>Answer · ${v}</h2>`;
+  h += `<div class="status ${r.status}">${r.status === "answered" ? "Answered" : "Declined"}${r.reason ? ` <span class="chip">${esc(r.reason)}</span>` : ""}<span class="verdict ${r.verdict}">${esc(verdictText(r, q))}</span></div>`;
+  if (r.status === "answered") {
+    h += r.sentences.map(s => sentenceHtml(s, true)).join("");
+  } else if (r.sentences.length) {
+    h += `<div class="explain"><span class="label">Model's explanation:</span></div>` + r.sentences.map(s => sentenceHtml(s, false)).join("");
+  } else {
+    h += `<div class="empty">No answer text: ${r.reason === "low_retrieval_score" ? "the pre-generation gate declined before calling the model." : "every sentence was removed."}</div>`;
+  }
+  if (r.removed.length) {
+    h += `<div class="removed"><b>Removed by the checks (${r.removed.length} of the V5 sentences)</b>` +
+      r.removed.map(x => `<div class="item"><s>${esc(x.text)}</s><span class="why">${esc(x.reason)}</span></div>`).join("") + `</div>`;
+  }
+  const u = r.usage;
+  const reuse = ["V6", "V7", "V8"].includes(v) ? (u.calls ? " · reuses the V5 generation" : " · no LLM call") : "";
+  h += `<div class="usage">${u.calls} LLM call${u.calls === 1 ? "" : "s"} · ${u.prompt_tokens} tokens in, ${u.completion_tokens} out · $${u.cost_usd.toFixed(5)} · ${r.latency_s.toFixed(2)} s${u.providers.length ? " · " + esc(u.providers.join(", ")) : ""}${reuse}</div>`;
+  if (r.raw) h += `<details><summary>Raw model output</summary><pre>${esc(r.raw)}</pre></details>`;
+  $("answer").innerHTML = h;
+}
+
+function renderRetrieved() {
+  const q = QBY[state.qid], r = rec();
+  const gold = new Set(q.gold_chunk_ids);
+  const cited = new Set(r.sentences.flatMap(s => s.chunk_ids || []));
+  const ranges = c => highlightRanges(c.contract);
+  const rows = r.retrieved.map(([id, score], i) => {
+    const c = chunk(id);
+    const other = q.contract_id && c.contract !== q.contract_id;
+    const cls = ["body", i < r.shown_k ? "shown" : "rest", i === r.shown_k ? "cut" : ""].join(" ");
+    const text = state.expanded.has(id)
+      ? `<div class="chunktext">${renderText(DATA.contracts[c.contract].text.slice(c.start, c.end), ranges(c), [], c.start)}</div>` : "";
+    return `<tr class="${cls}" data-row="${esc(id)}"><td>${i + 1}</td><td>${fmtScore(score, r.mode)}</td>
+      <td><span class="cid">${esc(id)}</span>${gold.has(id) ? '<span class="tag gold">gold</span>' : ""}${cited.has(id) ? '<span class="tag cited">cited</span>' : ""}
+      ${other || !q.contract_id ? `<div class="${other ? "other" : "label"}">${esc(DATA.contracts[c.contract].name)}</div>` : ""}${text}</td></tr>`;
+  }).join("");
+  $("retrieved").innerHTML = `<h2>Retrieved · ${r.mode} · top ${r.shown_k} shown to the model
+      <button id="toggleall" style="margin-left:auto">${state.showAll ? "show top " + r.shown_k : "show all " + r.retrieved.length}</button></h2>
+    <table class="ret ${state.showAll ? "all" : ""}"><tr><th>#</th><th>score</th><th>chunk (click to expand and open in the document)</th></tr>${rows}</table>`;
+}
+
+function renderDoc(scroll = true) {
+  if (!state.doc) state.doc = CONTRACT_IDS[0];
+  const contract = DATA.contracts[state.doc];
+  $("docselect").innerHTML = CONTRACT_IDS.map(id => `<option value="${id}" ${id === state.doc ? "selected" : ""}>${esc(DATA.contracts[id].name)}</option>`).join("");
+  $("doctitle").textContent = `${state.doc} · ${contract.title} · ${(CHUNKS_BY_CONTRACT[state.doc] || []).length} chunks · ${contract.text.length.toLocaleString()} characters`;
+  const ranges = highlightRanges(state.doc);
+  const inserts = [];
+  if (state.focus && state.focus.contract === state.doc) {
+    ranges.push({ s: state.focus.start, e: state.focus.end, cls: "focus" });
+    inserts.push({ at: state.focus.start, html: '<span id="focus-anchor"></span>' });
+  }
+  if (state.bounds) (CHUNKS_BY_CONTRACT[state.doc] || []).forEach(c => inserts.push({ at: c.start, html: `<span class="bound">${esc(shortId(c.id))}</span>` }));
+  $("doc-body").innerHTML = renderText(contract.text, ranges, inserts);
+  const anchor = $("focus-anchor");
+  if (scroll) anchor ? anchor.scrollIntoView({ block: "center" }) : ($("doc-body").scrollTop = 0);
+}
+
+function renderAll(scrollDoc = true) {
+  renderFilters(); renderList(); renderVariantBar(); renderQuestion(); renderAnswer(); renderRetrieved(); renderDoc(scrollDoc);
+  history.replaceState(null, "", `#q=${state.qid}&v=${state.variant}`);
+}
+
+function focusChunk(id) {
+  const c = chunk(id);
+  if (!c) return;
+  state.doc = c.contract;
+  state.focus = { contract: c.contract, start: c.start, end: c.end };
+  renderDoc();
+}
+
+function selectQuestion(qid) {
+  state.qid = qid;
+  const q = QBY[qid], r = rec();
+  state.expanded.clear();
+  if (q.gold) {
+    state.doc = q.contract_id;
+    state.focus = { contract: q.contract_id, start: q.gold.start, end: q.gold.end };
+  } else {
+    const top = r.retrieved.length ? chunk(r.retrieved[0][0]) : null;
+    state.doc = q.contract_id || (top && top.contract) || state.doc;
+    state.focus = top && !q.contract_id ? { contract: top.contract, start: top.start, end: top.end } : null;
+  }
+  renderAll();
+}
+
+function selectVariant(v) { state.variant = v; renderAll(false); }
+
+document.addEventListener("click", e => {
+  const t = e.target;
+  const kind = t.closest("[data-kind]");
+  if (kind) { state.kind = kind.dataset.kind; if (!visible().some(q => q.qid === state.qid)) return selectQuestion(visible()[0].qid); return renderAll(false); }
+  const qi = t.closest("[data-qid]");
+  if (qi) return selectQuestion(qi.dataset.qid);
+  const vb = t.closest("[data-variant]");
+  if (vb) return selectVariant(vb.dataset.variant);
+  if (t.id === "toggleall") { state.showAll = !state.showAll; return renderRetrieved(); }
+  const chip = t.closest("[data-chunk]");
+  if (chip) return focusChunk(chip.dataset.chunk);
+  const doc = t.closest("[data-doc]");
+  if (doc) { state.doc = doc.dataset.doc; state.focus = null; return renderDoc(); }
+  if (t.closest("[data-gold]")) { const q = QBY[state.qid]; state.doc = q.contract_id; state.focus = { contract: q.contract_id, start: q.gold.start, end: q.gold.end }; return renderDoc(); }
+  if (t.closest(".chunktext")) return;  // let people select text inside an expanded chunk
+  const row = t.closest("[data-row]");
+  if (row) {
+    const id = row.dataset.row;
+    state.expanded.has(id) ? state.expanded.delete(id) : state.expanded.add(id);
+    renderRetrieved();
+    focusChunk(id);
+  }
+});
+
+$("docselect").addEventListener("change", e => { state.doc = e.target.value; state.focus = null; renderDoc(); });
+$("bounds").addEventListener("change", e => { state.bounds = e.target.checked; renderDoc(false); });
+
+document.addEventListener("keydown", e => {
+  if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName) || e.metaKey || e.ctrlKey) return;
+  const ids = visible().map(q => q.qid), i = ids.indexOf(state.qid), vi = VARIANTS.indexOf(state.variant);
+  const moves = {
+    ArrowDown: () => selectQuestion(ids[Math.min(i + 1, ids.length - 1)]),
+    ArrowUp: () => selectQuestion(ids[Math.max(i - 1, 0)]),
+    ArrowRight: () => selectVariant(VARIANTS[Math.min(vi + 1, VARIANTS.length - 1)]),
+    ArrowLeft: () => selectVariant(VARIANTS[Math.max(vi - 1, 0)]),
+  };
+  if (moves[e.key]) { e.preventDefault(); moves[e.key](); }
+});
+
+const params = new URLSearchParams(location.hash.slice(1));
+if (VARIANTS.includes(params.get("v"))) state.variant = params.get("v");
+renderMeta();
+selectQuestion(QBY[params.get("q")] ? params.get("q") : QUESTIONS[0].qid);
+</script>
+</body>
+</html>

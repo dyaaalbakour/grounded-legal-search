@@ -1,0 +1,73 @@
+# Settings for every gls-* command. Paths are relative to the repo root.
+seed: 13
+
+paths:
+  raw: data/raw
+  index: data/index
+  cache: data/cache
+  testset: data/testset.jsonl
+  labels: data/labels.jsonl     # written by gls-label
+  results: results
+
+corpus:
+  n_contracts: 80          # sampled from the CUAD paper's 102-contract test split
+  chunk_tokens: 300        # counted with the embedder's tokenizer
+  overlap_tokens: 40
+  min_section_tokens: 60   # shorter sections are merged into the next one
+
+models:
+  device: auto             # auto (MPS if available, else CPU) | mps | cpu
+  embedder: BAAI/bge-small-en-v1.5
+  query_instruction: "Represent this sentence for searching relevant passages: "
+  reranker: BAAI/bge-reranker-base
+  nli: cross-encoder/nli-deberta-v3-base
+
+retrieval:
+  first_stage_k: 50        # BM25 and dense lists fed to RRF
+  rrf_k: 60
+  rerank_k: 30             # fused results scored by the cross-encoder
+  final_k: 8               # chunks shown to the generator
+
+llm:
+  base_url: https://openrouter.ai/api/v1
+  generator: flash         # a key of `models` below, or a full OpenRouter model id
+  judges: [pro, kimi]      # DeepEval judge models; Kimi is from a different family than the generator
+  models:
+    flash: deepseek/deepseek-v4.1-flash-1017
+    pro: deepseek/deepseek-v4-pro-0813
+    kimi: moonshotai/kimi-k3
+  provider:                # OpenRouter routing: pinned so reruns hit the same backend
+    order: [deepinfra]
+    allow_fallbacks: false
+    require_parameters: true
+    quantizations: [fp8]
+  providers:               # per-model routing where the default above does not fit
+    kimi:                  # DeepInfra serves Kimi K3 as mxfp4; Moonshot's own endpoint has no seed
+      order: [deepinfra]
+      allow_fallbacks: false
+      require_parameters: true
+      quantizations: [mxfp4]
+  temperature: 0.0
+  seed: 13
+  max_tokens: 2048
+  reasoning_effort: none   # none | low | high | max
+  max_workers: 8           # parallel requests
+  prices:                  # USD per 1M tokens (input, output) on the pinned provider, for estimates;
+    flash: [0.078, 0.235]  # actual cost comes from OpenRouter's usage.cost
+    pro: [1.04, 2.08]
+    kimi: [2.85, 14.25]
+
+verify:
+  entailment_threshold: 0.5    # P(entailment) needed to keep a sentence
+  min_quote_chars: 40          # shorter quotes fall back to the cited chunk text as premise
+  rerank_threshold: 0.5        # pre-generation gate on the top reranker score. gls-tune's grid was flat on
+                               # the 10 tuning questions; 0.5 sits between off-topic (0.006) and in-corpus (1.0) scores
+  min_surviving_fraction: 0.5  # post-verification gate
+
+judges:
+  variants: [V4, V8]           # labelled by hand (gls-label) and scored by every judge
+  runs: 2                      # each DeepEval judge runs twice, uncached, to measure stability
+  max_tokens: 4096             # DeepEval's truths extraction over 8 chunks can run long
+  faithfulness_threshold: 0.5  # DeepEval's default
+  dag_threshold: 0.7           # a DAG verdict of 7 out of 10 or more passes
+  entailment_threshold: 0.5    # as verify.entailment_threshold

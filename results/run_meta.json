@@ -1,0 +1,24 @@
+{
+ "generator": "deepseek/deepseek-v4.1-flash-1017",
+ "provider_routing": {
+  "order": [
+   "deepinfra"
+  ],
+  "allow_fallbacks": false,
+  "require_parameters": true,
+  "quantizations": [
+   "fp8"
+  ]
+ },
+ "providers_seen": [
+  "DeepInfra"
+ ],
+ "verify": {
+  "entailment_threshold": 0.5,
+  "min_quote_chars": 40,
+  "rerank_threshold": 0.5,
+  "min_surviving_fraction": 0.5
+ },
+ "questions": 30,
+ "total_cost_usd": 0.0319
+}

@@ -1,0 +1,140 @@
+{
+ "judge_models": {
+  "pro": "deepseek/deepseek-v4-pro-0813",
+  "kimi": "moonshotai/kimi-k3"
+ },
+ "provider_routing": {
+  "pro": {
+   "order": [
+    "deepinfra"
+   ],
+   "allow_fallbacks": false,
+   "require_parameters": true,
+   "quantizations": [
+    "fp8"
+   ]
+  },
+  "kimi": {
+   "order": [
+    "deepinfra"
+   ],
+   "allow_fallbacks": false,
+   "require_parameters": true,
+   "quantizations": [
+    "mxfp4"
+   ]
+  }
+ },
+ "temperature": 0.0,
+ "reasoning_effort": "none",
+ "items": 60,
+ "runs": 2,
+ "thresholds": {
+  "faithfulness_threshold": 0.5,
+  "dag_threshold": 0.7,
+  "entailment_threshold": 0.5
+ },
+ "totals": {
+  "faithfulness/pro/run1": {
+   "items": 60,
+   "errors": 0,
+   "calls": 240,
+   "cached_calls": 240,
+   "prompt_tokens": 254978,
+   "completion_tokens": 80483,
+   "cost_usd": 0.2816,
+   "providers": [
+    "DeepInfra"
+   ]
+  },
+  "faithfulness/pro/run2": {
+   "items": 60,
+   "errors": 0,
+   "calls": 240,
+   "cached_calls": 240,
+   "prompt_tokens": 251723,
+   "completion_tokens": 77146,
+   "cost_usd": 0.2107,
+   "providers": [
+    "DeepInfra"
+   ]
+  },
+  "faithfulness/kimi/run1": {
+   "items": 60,
+   "errors": 0,
+   "calls": 221,
+   "cached_calls": 221,
+   "prompt_tokens": 240368,
+   "completion_tokens": 75567,
+   "cost_usd": 0.9314,
+   "providers": [
+    "DeepInfra"
+   ]
+  },
+  "faithfulness/kimi/run2": {
+   "items": 60,
+   "errors": 0,
+   "calls": 221,
+   "cached_calls": 221,
+   "prompt_tokens": 239884,
+   "completion_tokens": 74246,
+   "cost_usd": 0.8329,
+   "providers": [
+    "DeepInfra"
+   ]
+  },
+  "dag/pro/run1": {
+   "items": 60,
+   "errors": 0,
+   "calls": 208,
+   "cached_calls": 208,
+   "prompt_tokens": 143718,
+   "completion_tokens": 13191,
+   "cost_usd": 0.1709,
+   "providers": [
+    "DeepInfra"
+   ]
+  },
+  "dag/pro/run2": {
+   "items": 60,
+   "errors": 0,
+   "calls": 208,
+   "cached_calls": 208,
+   "prompt_tokens": 143958,
+   "completion_tokens": 13731,
+   "cost_usd": 0.1121,
+   "providers": [
+    "DeepInfra"
+   ]
+  },
+  "dag/kimi/run1": {
+   "items": 60,
+   "errors": 0,
+   "calls": 207,
+   "cached_calls": 207,
+   "prompt_tokens": 157554,
+   "completion_tokens": 16601,
+   "cost_usd": 0.5417,
+   "providers": [
+    "DeepInfra"
+   ]
+  },
+  "dag/kimi/run2": {
+   "items": 60,
+   "errors": 0,
+   "calls": 208,
+   "cached_calls": 208,
+   "prompt_tokens": 158049,
+   "completion_tokens": 16705,
+   "cost_usd": 0.4512,
+   "providers": [
+    "DeepInfra"
+   ]
+  }
+ },
+ "cost_usd_by_model": {
+  "pro": 0.7753,
+  "kimi": 2.7572
+ },
+ "total_cost_usd": 3.5324
+}

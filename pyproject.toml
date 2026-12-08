@@ -1,0 +1,54 @@
+[project]
+name = "grounded-legal-search"
+version = "0.1.0"
+description = "Grounded question answering over CUAD contracts, measured component by component"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "click==8.5.1",
+    "deepeval==4.3.7",
+    "numpy==2.5.5",
+    "openai==3.66.0",
+    "pydantic==2.14.4",
+    "python-dotenv==1.2.4",
+    "pyyaml==6.0.4",
+    "rank-bm25==0.2.2",
+    "rich==14.3.4",
+    "sentence-transformers==6.3.0",
+    "torch==2.15.0",
+    "transformers==5.27.0",
+]
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
+[project.scripts]
+gls-data = "gls.corpus:download_main"
+gls-index = "gls.index:main"
+gls-build-testset = "gls.testset:main"
+gls-run = "gls.pipeline:main"
+gls-tune = "gls.pipeline:tune_main"
+gls-viewer = "gls.viewer:main"
+gls-label = "gls.label:main"
+gls-judge = "gls.judges:main"
+gls-agreement = "gls.agreement:main"
+gls-report = "gls.report:main"
+
+[build-system]
+requires = ["setuptools>=42", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.uv]
+# deepeval 4.3.7 caps click below 8.4 for its own CLI, which this project never calls;
+# transformers 5.27 needs click 8.4.2 or later (through huggingface-hub).
+override-dependencies = ["click==8.5.1"]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.package-data]
+gls = ["viewer_template.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:deepeval"  # DeepEval's pytest plugin wraps sessions in its own test runs
+asyncio_default_fixture_loop_scope = "function"
