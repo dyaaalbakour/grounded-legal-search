@@ -1,11 +1,14 @@
-"""gls-agent (P2): a ReAct agent that answers a question about the CUAD contracts with tools.
+"""gls-agent (P2): chat with a ReAct agent that answers questions about the CUAD contracts with tools.
 
-Each turn the model writes a one-line thought and calls tools; each tool's result goes back to it as an
-observation. The loop ends when the model replies without calling a tool, or at the step limit or the
-token budget. The `answer` tool writes the cited answer with generate.py's V5 prompt and runs V8's
-checks on it (citation validator, entailment check, both abstention gates), so the agent's answer is
-checked exactly as V8's is. The final answer is the last `answer` result; without one, the agent
-declines.
+Each user message is one turn. Within a turn the model decides whether it needs tools: if so, it writes a
+one-line thought, calls a tool, reads the result as an observation, and repeats until it replies
+without calling a tool, or reaches the step limit or the token budget. The `answer` tool writes a cited
+answer with generate.py's V5 prompt and runs V8's checks on it (citation validator, entailment check,
+both abstention gates), so what the user reads as an answer is checked exactly as V8's is. Messages
+that need no evidence (a greeting, a question about what the agent can do) get a direct reply.
+
+Between turns only the user's messages and the replies they saw are kept, not the tool calls, so the
+context stays small and follow-up questions still work.
 """
 
 from __future__ import annotations
@@ -30,15 +33,18 @@ from gls.retrieve import Hit, Retriever
 from gls.testset import load_testset
 from gls.verify import CheckedSentence, EntailmentModel, add_entailment, check_citations, pre_generation_abstain
 
-SYSTEM = """You answer questions about commercial contracts. The contracts are a corpus of 80 CUAD contracts that you cannot see directly: use the tools to find the evidence.
+SYSTEM = """You are an assistant for questions about commercial contracts. You have tools over a corpus of 80 CUAD contracts, which you cannot see directly.
 
-Work in steps. In each step, first write one short sentence saying what you will do next and why, then call a tool. Read its result before the next step.
+For each user message, decide whether you need the tools:
+- Questions about what a contract says, or about which contracts the corpus holds, need the tools. Never answer them from memory.
+- Other messages, such as a greeting or a question about what you can do, need no tools: reply briefly.
 
+When you use tools, work in steps: first write one short sentence saying what you will do next and why, then call a tool, and read its result before the next step.
 - If the question names a contract, find its id with list_contracts, then search within it (pass contract_id). Search with the wording a contract clause would use.
-- If no contract in the corpus matches, or the question is not about these contracts, do not call answer: reply with "decline:" and the reason.
-- Call answer with the passages that hold the evidence for every part of the question (at most {max_chunks}). It writes the final, cited answer and checks each sentence against its quotes, so it may remove sentences or decline.
-- When answer returns a result you accept, reply "done". Call answer again only if it declined or removed sentences and other passages could fix that; you can call it at most {max_answers} times.
-- You have at most {max_tools} tool calls in total."""
+- If no contract in the corpus matches, or the question is not about these contracts, do not call answer: tell the user briefly why you cannot answer.
+- To answer a question about what contracts say, call answer with the question (rewritten to stand alone if it depends on earlier messages) and the passages that hold the evidence for every part of it (at most {max_chunks}). It writes the cited answer the user will read, and checks each sentence against its quotes, so it may remove sentences or decline.
+- When answer returns a result you accept, reply "done": the user already sees it. If part of the question is still unanswered, reply with one short sentence saying which part instead. Call answer again only if it declined or removed sentences and other passages could fix that; you can call it at most {max_answers} times per message.
+- You have at most {max_tools} tool calls per message."""
 
 
 def system_prompt(cfg: Config) -> str:
@@ -83,12 +89,15 @@ def tool_specs(cfg: Config) -> list[dict]:
         ),
         function(
             "answer",
-            "Write the final answer to the user's question from these passages, with a citation and quotes for "
-            "every sentence, and check it. Returns the checked answer.",
-            {"chunk_ids": {
-                "type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": cfg.retrieval.final_k,
-            }},
-            ["chunk_ids"],
+            "Write the answer the user will read, from these passages, with a citation and quotes for every "
+            "sentence, and check it. Returns the checked answer.",
+            {
+                "question": {"type": "string", "description": "The user's question, standing alone."},
+                "chunk_ids": {
+                    "type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": cfg.retrieval.final_k,
+                },
+            },
+            ["question", "chunk_ids"],
         ),
     ]
 
@@ -98,9 +107,8 @@ def tool_specs(cfg: Config) -> list[dict]:
 
 @dataclass
 class Toolbox:
-    """The agent's tools for one question; `answers` and `calls` collect the answer tool's results and LLM calls."""
+    """The agent's tools. `answers` and `calls` collect the answer tool's results and LLM calls for one turn."""
 
-    question: str
     index: Index
     retriever: Retriever
     nli: EntailmentModel
@@ -108,6 +116,9 @@ class Toolbox:
     cfg: Config
     answers: list[Answer] = field(default_factory=list)
     calls: list[LLMResponse] = field(default_factory=list)
+
+    def start_turn(self) -> None:
+        self.answers, self.calls = [], []
 
     def call(self, name: str, args: dict) -> dict:
         tools = {
@@ -141,26 +152,26 @@ class Toolbox:
         before, after = self.neighbours(chunk_id)
         return {"chunk_id": chunk_id} | self.passage(chunk_id) | {"previous_chunk_id": before, "next_chunk_id": after}
 
-    def answer(self, chunk_ids: list[str]) -> dict:
+    def answer(self, question: str, chunk_ids: list[str]) -> dict:
         if len(self.answers) >= self.cfg.agent.max_answer_calls:
-            return {"error": "answer has already been called the maximum number of times"}
+            return {"error": "answer has already been called the maximum number of times for this message"}
         unknown = [c for c in chunk_ids if c not in self.index.by_id]
         if unknown or not chunk_ids:
             return {"error": f"unknown chunk ids: {unknown}" if unknown else "give at least one chunk id"}
         chunks = [self.index.by_id[c] for c in list(dict.fromkeys(chunk_ids))[: self.cfg.retrieval.final_k]]
-        result, gone = self.checked_answer(chunks)
+        result, gone = self.checked_answer(question, chunks)
         self.answers.append(result)
         return observation(result, gone) | {"answer_calls_left": self.cfg.agent.max_answer_calls - len(self.answers)}
 
-    def checked_answer(self, chunks: list[Chunk]) -> tuple[Answer, list[dict]]:
+    def checked_answer(self, question: str, chunks: list[Chunk]) -> tuple[Answer, list[dict]]:
         """generate.py's cited answer from these chunks, put through V8's checks; also what the checks removed."""
         v = self.cfg.verify
-        hits = self.retriever.rerank(self.question, [Hit(c.id, 0.0) for c in chunks], len(chunks))
+        hits = self.retriever.rerank(question, [Hit(c.id, 0.0) for c in chunks], len(chunks))
         top = hits[0].score if hits else 0.0
         if pre_generation_abstain(top, v.rerank_threshold):
             return decline("low_retrieval_score"), []
         ranked = [self.index.by_id[h.chunk_id] for h in hits]  # best first, as the pipeline shows them
-        gen = cited_answer(self.llm, self.cfg.llm.generator, self.question, ranked, self.index.contract_names)
+        gen = cited_answer(self.llm, self.cfg.llm.generator, question, ranked, self.index.contract_names)
         self.calls += gen.calls
         shown = {c.id: c.text for c in ranked}
         checked = [check_citations(s, shown) for s in gen.cited.sentences] if gen.cited else []
@@ -205,7 +216,7 @@ def observation(answer: Answer, gone: list[dict]) -> dict:
     return out | ({"removed": gone} if gone else {})
 
 
-# --- the ReAct loop ------------------------------------------------------------------------
+# --- one turn of the ReAct loop -------------------------------------------------------------
 
 
 @dataclass
@@ -217,15 +228,43 @@ class Step:
 
 
 @dataclass
-class AgentResult:
-    question: str
-    answer: Answer
+class Turn:
+    message: str  # what the user asked
+    reply: str  # what the user reads
+    answer: Answer | None  # the last checked answer, if the agent called the answer tool
+    note: str  # the agent's last text: "done", a direct reply, or a note on what is still unanswered
     stop: str  # finished, step_limit or token_budget
-    message: str  # the agent's last reply, such as "done" or "decline: ..."
     steps: list[Step]
     calls: list[LLMResponse]  # the loop's LLM calls, then the answer tool's
-    messages: list[dict]  # the whole conversation
+    messages: list[dict]  # the whole conversation the model saw in this turn
     seconds: float
+
+
+DECLINED = {
+    "low_retrieval_score": "the passages do not look relevant enough to answer from",
+    "not_in_document": "the contract does not appear to contain this",
+    "insufficient_evidence": "the passages are not enough to answer",
+    "no_valid_citation": "no sentence of the draft had a valid citation",
+    "no_supported_sentence": "no sentence of the draft was supported by its quotes",
+    "too_few_supported": "too few sentences of the draft were supported by their quotes",
+    "invalid_output": "the answer could not be generated",
+}
+
+
+def describe(answer: Answer) -> str:
+    """A checked answer as the user reads it: sentences with their citations, or why it was declined."""
+    if answer.status == "answered":
+        return render(answer)
+    explanation = " ".join(s["text"] for s in answer.sentences)
+    why = DECLINED.get(answer.reason or "", answer.reason or "declined")
+    return f"I can't give a supported answer: {why}." + (f" {explanation}" if explanation else "")
+
+
+def reply_text(answer: Answer | None, note: str, stop: str) -> str:
+    note = "" if note.strip(" .!").lower() == "done" else note
+    if answer is None:
+        return note or f"I stopped ({stop.replace('_', ' ')}) before I could answer."
+    return "\n\n".join(part for part in (describe(answer), note) if part)
 
 
 def assistant_message(response: LLMResponse) -> dict:
@@ -249,21 +288,15 @@ def act(call: dict, thought: str, toolbox: Toolbox) -> Step:
     return Step(thought, call["name"], args, toolbox.call(call["name"], args))
 
 
-def final_answer(toolbox: Toolbox, stop: str, message: str) -> Answer:
-    """The last answer the tool produced; without one, a decline that says why."""
-    if toolbox.answers:
-        return toolbox.answers[-1]
-    explanation = [{"text": message, "chunk_ids": [], "quotes": []}] if message else []
-    return decline("agent_declined" if stop == "finished" else stop, explanation)
-
-
-def run_agent(question: str, toolbox: Toolbox, llm: LLM, cfg: Config) -> AgentResult:
+def run_turn(message: str, history: list[dict], toolbox: Toolbox, llm: LLM, cfg: Config) -> Turn:
+    """Answer one user message, given the earlier messages and replies."""
     a, start = cfg.agent, perf_counter()
-    messages = [{"role": "system", "content": system_prompt(cfg)}, {"role": "user", "content": question}]
+    toolbox.start_turn()
+    messages = [{"role": "system", "content": system_prompt(cfg)}, *history, {"role": "user", "content": message}]
     tools = tool_specs(cfg)
     steps: list[Step] = []
     calls: list[LLMResponse] = []
-    stop, message = "step_limit", ""
+    stop, note = "step_limit", ""
     while len(steps) < a.max_tool_calls:
         if sum(c.prompt_tokens for c in calls + toolbox.calls) >= a.max_prompt_tokens:
             stop = "token_budget"
@@ -272,7 +305,7 @@ def run_agent(question: str, toolbox: Toolbox, llm: LLM, cfg: Config) -> AgentRe
         calls.append(response)
         messages.append(assistant_message(response))
         if not response.tool_calls:
-            stop, message = "finished", response.content.strip()
+            stop, note = "finished", response.content.strip()
             break
         for call in response.tool_calls:  # every call gets a reply, even past the step limit
             if len(steps) < a.max_tool_calls:
@@ -281,8 +314,26 @@ def run_agent(question: str, toolbox: Toolbox, llm: LLM, cfg: Config) -> AgentRe
             else:
                 result = {"error": "not run: the step limit is reached"}
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(result)})
-    answer = final_answer(toolbox, stop, message)
-    return AgentResult(question, answer, stop, message, steps, calls + toolbox.calls, messages, perf_counter() - start)
+    answer = toolbox.answers[-1] if toolbox.answers else None
+    reply = reply_text(answer, note, stop)
+    return Turn(message, reply, answer, note, stop, steps, calls + toolbox.calls, messages, perf_counter() - start)
+
+
+@dataclass
+class Chat:
+    """A conversation with the agent: only the user's messages and the replies they read carry over."""
+
+    toolbox: Toolbox
+    llm: LLM
+    cfg: Config
+    history: list[dict] = field(default_factory=list)
+    turns: list[Turn] = field(default_factory=list)
+
+    def send(self, message: str) -> Turn:
+        turn = run_turn(message, self.history, self.toolbox, self.llm, self.cfg)
+        self.history += [{"role": "user", "content": message}, {"role": "assistant", "content": turn.reply}]
+        self.turns.append(turn)
+        return turn
 
 
 # --- command line --------------------------------------------------------------------------
@@ -304,49 +355,80 @@ def summary(step: Step) -> str:
     return f"{o['status']}{reason}, {len(o.get('sentences', []))} sentences kept, {len(o.get('removed', []))} removed"
 
 
-def print_result(result: AgentResult, console: Console) -> None:
-    console.print(f"[bold]Question:[/] {escape(result.question)}")
+def count(n: int, noun: str) -> str:
+    return f"{n} {noun}{'' if n == 1 else 's'}"
+
+
+def usage_line(turns: list[Turn]) -> str:
+    calls = [c for t in turns for c in t.calls]
+    return (
+        f"{count(sum(len(t.steps) for t in turns), 'tool call')} · {count(len(calls), 'LLM call')} "
+        f"({sum(c.cached for c in calls)} cached) · "
+        f"{sum(c.prompt_tokens for c in calls):,} tokens in, {sum(c.completion_tokens for c in calls):,} out · "
+        f"${sum(c.cost_usd for c in calls):.4f} · {sum(t.seconds for t in turns):.1f} s"
+    )
+
+
+def print_turn(turn: Turn, console: Console, trace: bool) -> None:
     thought = None
-    for n, step in enumerate(result.steps, 1):
+    for n, step in enumerate(turn.steps if trace else [], 1):
         if step.thought and step.thought != thought:
-            console.print(f"\n[bold]Thought:[/] {escape(step.thought)}")
+            console.print(f"[dim italic]  Thought: {escape(step.thought)}[/]")
         thought = step.thought
         args = ", ".join(f"{k}={v!r}" for k, v in step.arguments.items())
-        console.print(f"  [cyan]{n}. {step.tool}[/]({escape(args)})")
-        console.print(f"     [green]→[/] {escape(summary(step))}")
-    if result.message:
-        console.print(f"\n[bold]Agent:[/] {escape(result.message)}")
-    console.print(f"\n[bold]Answer:[/] {escape(render(result.answer))}")
-    calls = result.calls
-    console.print(
-        f"\n[dim]Stopped: {result.stop} · {len(result.steps)} tool calls · {len(calls)} LLM calls "
-        f"({sum(c.cached for c in calls)} cached) · {sum(c.prompt_tokens for c in calls):,} tokens in, "
-        f"{sum(c.completion_tokens for c in calls):,} out · ${sum(c.cost_usd for c in calls):.4f} · "
-        f"{result.seconds:.1f} s[/]"
-    )
+        console.print(f"[dim]    {n}. {step.tool}({escape(args)})\n       → {escape(summary(step))}[/]")
+    console.print(f"[bold green]Agent:[/] {escape(turn.reply)}")
+    console.print(f"[dim]  {turn.stop} · {usage_line([turn])}[/]")
+
+
+def make_chat(cfg: Config) -> Chat:
+    index = load_index(cfg.paths.index)
+    llm = LLM(cfg.llm, cfg.paths.cache)
+    nli = EntailmentModel(cfg.models.nli, torch_device(cfg.models.device))
+    return Chat(Toolbox(index, Retriever(index, cfg), nli, llm, cfg), llm, cfg)
+
+
+def interact(chat: Chat, console: Console, trace: bool) -> None:
+    import readline  # noqa: F401  (line editing and history for input())
+
+    console.print("[dim]Ask about the contracts. Type exit or press Ctrl-D to leave.[/]")
+    while True:
+        try:
+            message = console.input("\n[bold]You:[/] ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if message.lower() in {"exit", "quit"}:
+            break
+        if not message:
+            continue
+        try:
+            print_turn(chat.send(message), console, trace)
+        except KeyboardInterrupt:
+            console.print("[dim](interrupted; that message was dropped)[/]")
+    if chat.turns:
+        console.print(f"\n[dim]Session: {count(len(chat.turns), 'message')} · {usage_line(chat.turns)}[/]")
 
 
 @click.command()
 @click.argument("question", required=False)
-@click.option("--qid", help="Ask a test-set question by id instead, e.g. q19.")
-def main(question: str | None, qid: str | None) -> None:
-    """Answer one question with the ReAct agent and print its trace."""
+@click.option("--qid", help="Ask one test-set question by id, e.g. q19, and exit.")
+@click.option("--quiet", is_flag=True, help="Hide the agent's thoughts and tool calls.")
+def main(question: str | None, qid: str | None, quiet: bool) -> None:
+    """Chat with the ReAct agent; with a QUESTION or --qid, answer that one question and exit."""
     cfg = load_config()
     if qid:
         by_id = {q.qid: q for q in load_testset(cfg.paths.testset)}
         if qid not in by_id:
             raise click.BadParameter(f"no question {qid!r}", param_hint="--qid")
         question = by_id[qid].question
-    if not question:
-        raise click.UsageError("give a QUESTION or --qid")
-    index = load_index(cfg.paths.index)
-    llm = LLM(cfg.llm, cfg.paths.cache)
-    nli = EntailmentModel(cfg.models.nli, torch_device(cfg.models.device))
-    toolbox = Toolbox(question, index, Retriever(index, cfg), nli, llm, cfg)
     console = Console()
     console.print(
-        f"[dim]Agent {cfg.llm.resolve(cfg.agent.model)} via OpenRouter · "
-        f"at most {cfg.agent.max_tool_calls} tool calls "
-        f"and {cfg.agent.max_prompt_tokens:,} prompt tokens[/]\n"
+        f"[dim]Agent {cfg.llm.resolve(cfg.agent.model)} via OpenRouter · at most {cfg.agent.max_tool_calls} tool "
+        f"calls and {cfg.agent.max_prompt_tokens:,} prompt tokens per message (about $0.001 a message)[/]"
     )
-    print_result(run_agent(question, toolbox, llm, cfg), console)
+    chat = make_chat(cfg)
+    if question:
+        console.print(f"\n[bold]You:[/] {escape(question)}")
+        print_turn(chat.send(question), console, not quiet)
+    else:
+        interact(chat, console, not quiet)

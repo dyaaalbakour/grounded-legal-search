@@ -20,8 +20,9 @@ make judge       # gls-judge: DeepEval faithfulness + DAG per judge model (2 run
 uv run gls-judge --dry-run           # estimated calls/cost from earlier scored tasks; no API calls
 uv run gls-judge --limit 2 --runs 1  # a small paid sample to measure cost per task
 make report      # gls-agreement (agreement.json/csv, disagreements.md) then gls-report (results/report.md)
-make agent Q=q19                # gls-agent: the P2 ReAct agent on one test-set question, with its trace
-uv run gls-agent "any question"  # or on a question of your own (each run costs about $0.001)
+make chat                       # gls-agent: chat with the P2 ReAct agent (about $0.001 a message)
+make agent Q=q19                # the agent on one test-set question, with its trace, then exit
+uv run gls-agent "any question"  # or one question of your own; --quiet hides the trace
 ```
 
 ## Layout
@@ -32,7 +33,8 @@ cache), `generate.py` (prompts, cited-answer schema), `verify.py` (citation vali
 gates), `pipeline.py` (ladder, run, tune), `metrics.py`, `testset.py`, `viewer.py` (+
 `viewer_template.html`). P1: `items.py` (the 60 blind V4/V8 items, seeded order), `label.py`,
 `judges.py`, `agreement.py`, `report.py` (writes `results/report.md`; the README links to it). P2:
-`agent.py` (ReAct loop, the tools `list_contracts`, `search`, `get_chunk`, `answer`, and the CLI).
+`agent.py` (the tools `list_contracts`, `search`, `get_chunk`, `answer`; one ReAct turn per user
+message; `Chat`; the interactive CLI).
 
 ## Conventions
 
@@ -79,6 +81,11 @@ gates), `pipeline.py` (ladder, run, tune), `metrics.py`, `testset.py`, `viewer.p
   cache key), not Pydantic AI, so agent calls are cached and costed like every other call. The agent
   model is `agent.model: flash` (DeepInfra fp8 supports tools and seed). `search` can be limited to
   one contract (`Retriever` takes `contract_id`); `answer` runs generate.py's V5 prompt on the chosen
-  chunks, then V8's checks (`verify.add_entailment` is shared with the pipeline). The final answer is
-  the last `answer` result; without one the agent declines. Limits are in the `agent:` config
-  section. The user chose not to evaluate the agent against V8.
+  chunks, then V8's checks (`verify.add_entailment` is shared with the pipeline). The user chose not
+  to evaluate the agent against V8.
+- 2026-12-08, P2 chat: `gls-agent` with no argument is an interactive chat. Each user message is one
+  ReAct turn, and the model decides whether it needs tools (a greeting gets a direct reply). `answer`
+  takes the question, rewritten by the agent to stand alone, so follow-ups work. The user reads the
+  last checked `answer` result (plus the agent's note if it is not "done"), or the agent's own reply
+  when it called no `answer`. Only user messages and the replies shown carry over between turns, not
+  tool calls or search results. Limits (6 tool calls, 40k prompt tokens, 2 answers) are per message.

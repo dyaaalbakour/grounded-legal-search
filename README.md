@@ -27,18 +27,22 @@ make index testset run  # about 4 minutes on an M1; LLM responses are cached, so
 make judge report       # both judge models (2 runs each), agreement, results/report.md; about $3.50 uncached
 make label              # optional: label the 60 V4 and V8 answers by hand, then make report
 make viewer             # results/viewer.html: browse questions, answers and full contracts
-make agent Q=q19        # the ReAct agent (below) on one question, with its trace; about $0.001
+make chat               # chat with the ReAct agent (below); about $0.001 a message
+make agent Q=q19        # the agent on one test-set question, with its trace
 make test
 ```
 
 ## The agent
 
-`gls-agent` answers a question with a ReAct loop: DeepSeek V4.1 Flash writes a one-line thought, calls
-a tool, reads the result, and repeats until it replies without a tool call (at most 6 tool calls and
-40,000 prompt tokens). Its tools are `list_contracts` (find a contract by name), `search` (the V4
+`gls-agent` (or `make chat`) opens a chat with a ReAct agent run by DeepSeek V4.1 Flash. For each
+message it decides whether it needs tools; when it does, it writes a one-line thought, calls a tool,
+reads the result, and repeats until it replies without a tool call (at most 6 tool calls and 40,000
+prompt tokens per message). Its tools are `list_contracts` (find a contract by name), `search` (the V4
 retriever, optionally within one contract), `get_chunk` (read a passage and its neighbours) and
-`answer`, which writes the cited answer with the V5 prompt and runs V8's checks on it, so the agent's
-answer is checked exactly as V8's is. It has not been evaluated against V8.
+`answer`, which writes the cited answer with the V5 prompt and runs V8's checks on it, so an answer
+you read is checked exactly as V8's is. Follow-up questions work: the agent rewrites them to stand
+alone before answering. `gls-agent "question"` or `--qid q19` answers one question and exits; `--quiet`
+hides the trace. The agent has not been evaluated against V8.
 
 ## Setup in brief
 

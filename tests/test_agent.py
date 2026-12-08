@@ -2,7 +2,7 @@ import json
 
 import numpy as np
 
-from gls.agent import Toolbox, removed, run_agent
+from gls.agent import Chat, Toolbox, describe, removed, run_turn
 from gls.config import load_config
 from gls.corpus import Chunk
 from gls.index import Index
@@ -41,49 +41,72 @@ class FakeToolbox:
     def __init__(self):
         self.answers, self.calls, self.seen = [], [], []
 
+    def start_turn(self):
+        self.answers, self.calls = [], []
+
     def call(self, name, args):
         self.seen.append(name)
         if name == "answer":
-            self.answers.append(Answer("answered", None, [{"text": "x", "chunk_ids": args["chunk_ids"], "quotes": []}]))
+            self.answers.append(Answer("answered", None, [{"text": "X.", "chunk_ids": args["chunk_ids"], "quotes": []}]))
             return {"status": "answered"}
         return {"results": []}
 
 
-def test_the_loop_feeds_observations_back_and_ends_when_the_model_replies():
+ANSWER = {"question": "Q?", "chunk_ids": ["acme#s1-1"]}
+
+
+def test_the_loop_feeds_observations_back_and_the_user_reads_the_checked_answer():
     llm = ScriptedLLM([
         ("Find the contract.", [("list_contracts", {"name_contains": "acme"})]),
-        ("Answer from its governing-law clause.", [("answer", {"chunk_ids": ["acme#s1-1"]})]),
+        ("Answer from its governing-law clause.", [("answer", ANSWER)]),
         "done",
     ])
-    result = run_agent("Q?", FakeToolbox(), llm, CFG)
-    assert (result.stop, result.message, result.answer.status) == ("finished", "done", "answered")
-    assert [s.thought for s in result.steps] == ["Find the contract.", "Answer from its governing-law clause."]
+    turn = run_turn("Q?", [], FakeToolbox(), llm, CFG)
+    assert (turn.stop, turn.note, turn.answer.status, turn.reply) == ("finished", "done", "answered", "X. [acme#s1-1]")
+    assert [s.thought for s in turn.steps] == ["Find the contract.", "Answer from its governing-law clause."]
     last = llm.requests[-1]
     assert last[2]["tool_calls"][0]["function"]["name"] == "list_contracts"
     assert last[3] == {"role": "tool", "tool_call_id": "t1-0", "content": json.dumps({"results": []})}
 
 
+def test_a_message_that_needs_no_evidence_gets_a_direct_reply():
+    turn = run_turn("Hello!", [], FakeToolbox(), ScriptedLLM(["Hi. Ask me about the 80 contracts."]), CFG)
+    assert (turn.steps, turn.answer, turn.reply) == ([], None, "Hi. Ask me about the 80 contracts.")
+
+
+def test_the_chat_keeps_only_what_the_user_saw_and_resets_per_message_limits():
+    llm = ScriptedLLM([("Answer it.", [("answer", ANSWER)]), "Only clause 2 covers notice.", "You are welcome."])
+    chat = Chat(FakeToolbox(), llm, CFG)
+    first = chat.send("Which law governs?")
+    assert first.reply == "X. [acme#s1-1]\n\nOnly clause 2 covers notice."
+    second = chat.send("Thanks")
+    assert second.answer is None and chat.toolbox.answers == []
+    assert [m["role"] for m in llm.requests[-1]] == ["system", "user", "assistant", "user"]
+    assert llm.requests[-1][2] == {"role": "assistant", "content": first.reply}
+
+
 def test_the_step_limit_stops_the_loop_and_answers_every_tool_call():
     llm = ScriptedLLM([("Search everything at once.", [("search", {"query": str(i)}) for i in range(8)])])
-    result = run_agent("Q?", FakeToolbox(), llm, CFG)
-    assert result.stop == "step_limit" and len(result.steps) == CFG.agent.max_tool_calls
-    replies = [m for m in result.messages if m["role"] == "tool"]
+    turn = run_turn("Q?", [], FakeToolbox(), llm, CFG)
+    assert turn.stop == "step_limit" and len(turn.steps) == CFG.agent.max_tool_calls
+    replies = [m for m in turn.messages if m["role"] == "tool"]
     assert len(replies) == 8 and "step limit" in replies[-1]["content"]
-    assert (result.answer.status, result.answer.reason) == ("declined", "step_limit")
+    assert turn.answer is None and turn.reply == "I stopped (step limit) before I could answer."
 
 
 def test_the_token_budget_stops_the_loop():
     llm = ScriptedLLM([("Search.", [("search", {"query": "q"})])] * 5, prompt_tokens=30_000)
-    result = run_agent("Q?", FakeToolbox(), llm, CFG)
-    assert result.stop == "token_budget" and len(llm.requests) == 2
+    turn = run_turn("Q?", [], FakeToolbox(), llm, CFG)
+    assert turn.stop == "token_budget" and len(llm.requests) == 2
 
 
-def test_a_reply_without_an_answer_is_a_decline_and_bad_arguments_are_reported():
-    llm = ScriptedLLM([("Look it up.", [("search", "not json")]), "decline: no such contract in the corpus"])
-    result = run_agent("Q?", FakeToolbox(), llm, CFG)
-    assert result.steps[0].observation == {"error": "the arguments are not valid JSON"}
-    assert (result.answer.status, result.answer.reason) == ("declined", "agent_declined")
-    assert result.answer.sentences[0]["text"] == "decline: no such contract in the corpus"
+def test_bad_arguments_are_reported_and_a_decline_reads_plainly():
+    llm = ScriptedLLM([("Look it up.", [("search", "not json")]), "That contract is not in the corpus."])
+    turn = run_turn("Q?", [], FakeToolbox(), llm, CFG)
+    assert turn.steps[0].observation == {"error": "the arguments are not valid JSON"}
+    assert turn.reply == "That contract is not in the corpus."
+    gated = describe(Answer("declined", "low_retrieval_score", []))
+    assert gated == "I can't give a supported answer: the passages do not look relevant enough to answer from."
 
 
 # --- the tools, over a three-chunk index ----------------------------------------------------
@@ -121,7 +144,7 @@ class FakeNLI:
 
 
 def toolbox(llm=None, score: float = 0.99) -> Toolbox:
-    return Toolbox("Which law governs?", index(), FakeRetriever(score), FakeNLI(), llm or ScriptedLLM([]), CFG)
+    return Toolbox(index(), FakeRetriever(score), FakeNLI(), llm or ScriptedLLM([]), CFG)
 
 
 def test_list_contracts_matches_every_word_and_get_chunk_gives_neighbours():
@@ -154,7 +177,7 @@ CITED = {
 
 def test_answer_runs_the_v8_checks_and_reports_what_they_removed():
     tools = toolbox(ScriptedLLM([json.dumps(CITED)]))
-    result = tools.call("answer", {"chunk_ids": ["acme-supply#s1-1", "acme-supply#s2-1"]})
+    result = tools.call("answer", {"question": "Which law governs?", "chunk_ids": ["acme-supply#s1-1", "acme-supply#s2-1"]})
     assert result["status"] == "answered" and len(result["sentences"]) == 2
     assert result["removed"] == [{"text": "The fee is $10.", "why": "no valid citation"}]
     assert tools.answers[-1].status == "answered" and len(tools.calls) == 1
@@ -162,11 +185,11 @@ def test_answer_runs_the_v8_checks_and_reports_what_they_removed():
 
 def test_answer_has_a_call_limit_and_the_rerank_gate_skips_generation():
     gated = toolbox(score=0.01)
-    assert gated.call("answer", {"chunk_ids": ["beta-license#s1-1"]})["reason"] == "low_retrieval_score"
+    assert gated.call("answer", {"question": "What is the fee?", "chunk_ids": ["beta-license#s1-1"]})["reason"] == "low_retrieval_score"
     assert gated.calls == []
     for _ in range(CFG.agent.max_answer_calls - 1):
-        gated.call("answer", {"chunk_ids": ["beta-license#s1-1"]})
-    assert "maximum" in gated.call("answer", {"chunk_ids": ["beta-license#s1-1"]})["error"]
+        gated.call("answer", {"question": "What is the fee?", "chunk_ids": ["beta-license#s1-1"]})
+    assert "maximum" in gated.call("answer", {"question": "What is the fee?", "chunk_ids": ["beta-license#s1-1"]})["error"]
 
 
 def test_removed_names_the_check_that_dropped_each_sentence():
