@@ -169,7 +169,7 @@ V6 to V8 post-process the same V5 generations, so they cost nothing extra and di
 ## Report (`report.py` -> `results/report.md`)
 
 1. **Retrieval table:** V1 to V4, recall@10, MRR.
-2. **Answer table:** V4 to V8, citation validity, automatic faithfulness, correct abstention, wrong abstention, cost and latency per question.
+2. **Answer table:** V1 to V8, citation validity, automatic faithfulness, correct abstention, wrong abstention, cost and latency per question.
 3. **My labels:** share of supported answers for V4 against V8.
 4. **Judge agreement table:** DeepEval faithfulness, DeepEval DAG and the entailment judge against my labels: agreement, kappa, precision and recall on failures, stability.
 5. **(P2) Agent against pipeline table.**

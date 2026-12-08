@@ -67,7 +67,7 @@ def answer_table(v: dict[str, dict]) -> str:
         [k, VARIANT_NAMES[k], num(v[k]["citation_validity"]), num(v[k]["faithfulness_auto"]),
          num(v[k]["correct_abstain"]), num(v[k]["wrong_abstain"]), num(v[k]["correct_quote_auto"]),
          num(v[k]["cost_usd_per_q"], 5), num(v[k]["latency_s_per_q"])]
-        for k in ("V4", "V5", "V6", "V7", "V8")
+        for k in VARIANT_NAMES
     ]
     headers = ["Variant", "Adds", "Citation validity", "Faithfulness (auto)", "Correct decline",
                "Wrong decline", "Quote overlaps gold", "$ per question", "s per question"]
@@ -201,13 +201,39 @@ def models_point(a: dict) -> str:
             f"{s['fn']} failed only by {ma.split()[0]}, {s['fp']} only by {mb.split()[0]})"
         )
     text = f"**Two judge models.** {ma} and {mb} gave the same verdict on {' and on '.join(parts)}."
-    flat = [METRICS[p["metric"]] for p in pairs
-            if (p["slices"]["all"]["agreement"] or 0) >= 0.9 and (p["slices"]["all"]["kappa"] or 0) < 0.2]
-    if flat:
-        text += (f" High agreement with a kappa near 0 ({', '.join(flat)}) means both judges pass almost "
-                 "everything, so most of the agreement is chance: raw agreement alone would have looked like a "
-                 "validated judge.")
-    return text
+    flat = [p for p in pairs if (p["slices"]["all"]["agreement"] or 0) >= 0.9 and (p["slices"]["all"]["kappa"] or 0) < 0.2]
+    return text + "".join(kappa_caveat(a, p) for p in flat)
+
+
+def never_fails(a: dict) -> list[str]:
+    """Raters that passed every item: Cohen's kappa against them is 0 whatever the agreement."""
+    return [k for k, r in a["raters"].items() if r["pass_rate"]["all"] == 1.0]
+
+
+def disagreements_in(pair: dict) -> str:
+    """The slices that hold all of a pair's disagreements, for example 'V4 declines'."""
+    s = pair["slices"]
+    off = s["all"]["fn"] + s["all"]["fp"]
+    names = {"V4": "V4", "V8": "V8", "answered": "answers", "declined": "declines"}
+    return " ".join(name for key, name in names.items() if off and s[key]["fn"] + s[key]["fp"] == off)
+
+
+def kappa_caveat(a: dict, pair: dict) -> str:
+    """Why a kappa near 0 next to high agreement says little about the judges here."""
+    s, (ma, mb) = pair["slices"]["all"], model_names(pair)
+    never = [name for key, name in ((pair["a"], ma), (pair["b"], mb)) if key in never_fails(a)]
+    why = (f"{never[0]} failed no item, and kappa against a judge that never fails is 0 by definition (chance "
+           "agreement equals observed agreement)") if never else "fails are so rare that chance agreement is high"
+    shared = "none in common, so every fail is a disagreement" if s["tp"] == 0 else f"{s['tp']} in common"
+    off, where = s["fn"] + s["fp"], disagreements_in(pair)
+    return (
+        f" Don't read much into the kappa of {num(s['kappa'])} for {METRICS[pair['metric']]}: {why}. "
+        f"{ma.split()[0]} failed {s['fn'] + s['tp']} items and {mb.split()[0]} {s['fp'] + s['tp']}, {shared}"
+        + (f"; the {off} disagreements are {'both' if off == 2 else 'all'} {where} (see disagreements.md)."
+           if where else ".")
+        + " The kappa says the metric rarely fails these answers, leaving too few fail cases to compare the "
+        "judges on; it does not say the judges disagree."
+    )
 
 
 def pair_kappa(a: dict, x: str, y: str) -> dict | None:
@@ -297,6 +323,14 @@ def absent_limitation(a: dict | None) -> list[str]:
 # --- assembly ----------------------------------------------------------------------------
 
 
+def flat_note(a: dict) -> list[str]:
+    names = [a["raters"][k]["label"] for k in never_fails(a)]
+    if not names:
+        return []
+    return [f"Cohen's kappa is 0 whenever one judge never fails ({', '.join(names)}), however high the "
+            "agreement; the counts show what happened.", ""]
+
+
 def judge_sections(a: dict) -> list[str]:
     out = [
         "### The judges",
@@ -310,13 +344,15 @@ def judge_sections(a: dict) -> list[str]:
         "",
         models_table(a),
         "",
+        *flat_note(a),
         "Agreement (kappa) by slice:",
         "",
         models_slices_table(a),
         "",
         "### Every pair of raters",
         "",
-        "Cohen's kappa, with agreement in brackets.",
+        "Cohen's kappa, with agreement in brackets."
+        + "".join(f" {short(k)} failed no item, so its kappa is 0 against every rater." for k in never_fails(a)),
         "",
         matrix_table(a),
         "",
@@ -356,13 +392,14 @@ def report(results: Path) -> str:
         "## Results",
         "",
         "Recall and MRR are over the 20 answerable questions. Correct decline is over the 10 unanswerable "
-        "questions, wrong decline over the 20 answerable ones.",
+        "questions, wrong decline over the 20 answerable ones. V1 to V4 give plain answers with no citations "
+        "or quotes, so citation validity and quote overlap do not apply to them.",
         "",
         "### Retrieval (V1 to V4)",
         "",
         retrieval_table(v),
         "",
-        "### Answers (V4 to V8)",
+        "### Answers (V1 to V8)",
         "",
         answer_table(v),
         "",

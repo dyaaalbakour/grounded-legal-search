@@ -4,7 +4,7 @@ Written by `gls-report` from the files in `results/`; do not edit by hand. The s
 
 ## Results
 
-Recall and MRR are over the 20 answerable questions. Correct decline is over the 10 unanswerable questions, wrong decline over the 20 answerable ones.
+Recall and MRR are over the 20 answerable questions. Correct decline is over the 10 unanswerable questions, wrong decline over the 20 answerable ones. V1 to V4 give plain answers with no citations or quotes, so citation validity and quote overlap do not apply to them.
 
 ### Retrieval (V1 to V4)
 
@@ -15,10 +15,13 @@ Recall and MRR are over the 20 answerable questions. Correct decline is over the
 | V3 | hybrid (RRF), plain answer | 0.80 | 0.80 | 0.54 |
 | V4 | + reranker, plain answer | 0.80 | 0.80 | 0.56 |
 
-### Answers (V4 to V8)
+### Answers (V1 to V8)
 
 | Variant | Adds | Citation validity | Faithfulness (auto) | Correct decline | Wrong decline | Quote overlaps gold | $ per question | s per question |
 |---|---|---|---|---|---|---|---|---|
+| V1 | BM25, plain answer | – | 0.72 | 1.00 | 0.35 | – | 0.00020 | 0.72 |
+| V2 | dense, plain answer | – | 0.84 | 1.00 | 0.20 | – | 0.00019 | 0.76 |
+| V3 | hybrid (RRF), plain answer | – | 0.86 | 1.00 | 0.20 | – | 0.00018 | 0.77 |
 | V4 | + reranker, plain answer | – | 0.70 | 1.00 | 0.15 | – | 0.00022 | 1.18 |
 | V5 | + cited structured answer | 1.00 | 0.91 | 1.00 | 0.15 | 0.85 | 0.00027 | 1.91 |
 | V6 | + citation validator | 1.00 | 0.91 | 1.00 | 0.15 | 0.85 | 0.00027 | 1.91 |
@@ -45,6 +48,8 @@ Each DeepEval metric ran with two judge models on the same 60 items (the V4 and 
 | DeepEval faithfulness | 60 | 0.97 | 0.00 | 58 | 0 | 2 | 0 | 0.95 |
 | DeepEval DAG | 60 | 0.95 | 0.90 | 34 | 23 | 2 | 1 | 0.95 |
 
+Cohen's kappa is 0 whenever one judge never fails (DeepEval faithfulness · Kimi K3), however high the agreement; the counts show what happened.
+
 Agreement (kappa) by slice:
 
 | Metric | V4 | V8 | Answers only | Declines only |
@@ -54,7 +59,7 @@ Agreement (kappa) by slice:
 
 ### Every pair of raters
 
-Cohen's kappa, with agreement in brackets.
+Cohen's kappa, with agreement in brackets. Faith. Kimi failed no item, so its kappa is 0 against every rater.
 
 |  | Faith. DeepSeek | Faith. Kimi | DAG DeepSeek | DAG Kimi | Entail. V7 | Entail. all |
 |---|---|---|---|---|---|---|
@@ -69,7 +74,7 @@ Cohen's kappa, with agreement in brackets.
 
 1. **Retrieval.** recall@10 went 0.80 with BM25, 0.85 dense, 0.80 with RRF fusion and 0.80 after reranking (MRR@10 0.43, 0.63, 0.54, 0.56). Each of the 20 answerable questions moves recall by 0.05, so gaps under 0.1 are one or two questions.
 2. **Verification.** Asking for cited quotes (V5) raised automatic faithfulness from 0.70 to 0.91 at 1.3x the cost per question. Citation validity was already 1.00, so the validator (V6) removed nothing. The entailment check (V7) raised faithfulness to 0.96 but wrong declines went from 0.15 to 0.30: it also removes correct sentences. Both DAG judges scored 3 of V8's declines as wrong refusals where V5 had answered (q03, q07, q12): the check that removed those answers was wrong, and the LLM judges caught it.
-3. **Two judge models.** DeepSeek V4 Pro and Kimi K3 gave the same verdict on 97% of 60 items with DeepEval faithfulness (kappa 0.00; 2 failed only by DeepSeek, 0 only by Kimi) and on 95% of 60 items with DeepEval DAG (kappa 0.90; 2 failed only by DeepSeek, 1 only by Kimi). High agreement with a kappa near 0 (DeepEval faithfulness) means both judges pass almost everything, so most of the agreement is chance: raw agreement alone would have looked like a validated judge.
+3. **Two judge models.** DeepSeek V4 Pro and Kimi K3 gave the same verdict on 97% of 60 items with DeepEval faithfulness (kappa 0.00; 2 failed only by DeepSeek, 0 only by Kimi) and on 95% of 60 items with DeepEval DAG (kappa 0.90; 2 failed only by DeepSeek, 1 only by Kimi). Don't read much into the kappa of 0.00 for DeepEval faithfulness: Kimi K3 failed no item, and kappa against a judge that never fails is 0 by definition (chance agreement equals observed agreement). DeepSeek failed 2 items and Kimi 0, none in common, so every fail is a disagreement; the 2 disagreements are both V4 declines (see disagreements.md). The kappa says the metric rarely fails these answers, leaving too few fail cases to compare the judges on; it does not say the judges disagree.
 4. **Metric against model.** Holding the judge model fixed, DeepEval faithfulness and the DAG agreed on 58% of items with DeepSeek V4 Pro (kappa 0.01) and 60% of items with Kimi K3 (kappa 0.00). Faithfulness and the DAG passed 97% and 58% with DeepSeek V4 Pro; 100% and 60% with Kimi K3. Swapping the judge model barely changed the DAG's verdicts (kappa 0.90), so the choice of metric matters more than the choice of judge model.
 5. **Stability and cost.** A second identical run (temperature 0, fixed seed) changed this share of verdicts: DeepEval faithfulness · DeepSeek V4 Pro 5%, DeepEval faithfulness · Kimi K3 0%, DeepEval DAG · DeepSeek V4 Pro 5%, DeepEval DAG · Kimi K3 2%. 2 runs over 60 answers took 1753 judge calls and cost DeepSeek V4 Pro $0.78, Kimi K3 $2.76, against $0.03 to generate every answer for V1 to V8.
 
