@@ -17,6 +17,12 @@ Recall and MRR are over the 20 answerable questions. Correct decline is over the
 
 ### Answers (V1 to V8)
 
+**Citation validity** share of citations whose ID and quote pass the validator.
+**Faithfulness (auto)**: share of answer sentences the entailment model marks as supported.
+**Abstention (Correct/Wrong Decline)** : on the 10 unanswerable questions, the share correctly declined; on the 20 answerable ones, the share wrongly declined.
+**Quote overlaps gold** (automatic, rough): whether the answer's quotes overlap the gold span.
+Cost and latency: tokens in and out, estimated cost, and seconds per question for each variant
+
 | Variant | Adds | Citation validity | Faithfulness (auto) | Correct decline | Wrong decline | Quote overlaps gold | $ per question | s per question |
 |---|---|---|---|---|---|---|---|---|
 | V1 | BM25, plain answer | – | 0.72 | 1.00 | 0.35 | – | 0.00020 | 0.72 |
