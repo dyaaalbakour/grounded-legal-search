@@ -1,4 +1,8 @@
-"""First-stage retrieval (BM25, dense), reciprocal rank fusion and cross-encoder reranking."""
+"""First-stage retrieval (BM25, dense), reciprocal rank fusion and cross-encoder reranking.
+
+Every mode can be limited to one contract (`contract_id`), which the P2 agent uses; the V1 to V8
+pipeline always searches the whole corpus.
+"""
 
 from __future__ import annotations
 
@@ -45,6 +49,21 @@ class Retriever:
         self.ids = [c.id for c in index.chunks]
 
     @cached_property
+    def rows(self) -> dict[str, np.ndarray]:
+        """Contract id -> the positions of its chunks in the index."""
+        rows: dict[str, list[int]] = defaultdict(list)
+        for i, chunk in enumerate(self.index.chunks):
+            rows[chunk.contract_id].append(i)
+        return {contract: np.asarray(positions) for contract, positions in rows.items()}
+
+    def best(self, scores: np.ndarray, k: int, contract_id: str | None) -> list[Hit]:
+        """The top k chunks by score, over the whole corpus or one contract."""
+        if contract_id is None:
+            return top_k(self.ids, scores, k)
+        rows = self.rows[contract_id]
+        return top_k([self.ids[i] for i in rows], scores[rows], k)
+
+    @cached_property
     def embedder(self):
         from sentence_transformers import SentenceTransformer
 
@@ -56,17 +75,20 @@ class Retriever:
 
         return CrossEncoder(self.cfg.models.reranker, device=torch_device(self.cfg.models.device))
 
-    def bm25(self, query: str, k: int) -> list[Hit]:
-        return top_k(self.ids, np.asarray(self.index.bm25.get_scores(bm25_tokens(query))), k)
+    def bm25(self, query: str, k: int, contract_id: str | None = None) -> list[Hit]:
+        return self.best(np.asarray(self.index.bm25.get_scores(bm25_tokens(query))), k, contract_id)
 
-    def dense(self, query: str, k: int) -> list[Hit]:
+    def dense(self, query: str, k: int, contract_id: str | None = None) -> list[Hit]:
         text = self.cfg.models.query_instruction + query
         vector = self.embedder.encode([text], normalize_embeddings=True)[0]
-        return top_k(self.ids, self.index.embeddings @ vector, k)
+        return self.best(self.index.embeddings @ vector, k, contract_id)
 
-    def hybrid(self, query: str, k: int) -> list[Hit]:
+    def hybrid(self, query: str, k: int, contract_id: str | None = None) -> list[Hit]:
         n = self.cfg.retrieval.first_stage_k
-        lists = [[h.chunk_id for h in self.bm25(query, n)], [h.chunk_id for h in self.dense(query, n)]]
+        lists = [
+            [h.chunk_id for h in self.bm25(query, n, contract_id)],
+            [h.chunk_id for h in self.dense(query, n, contract_id)],
+        ]
         return rrf(lists, self.cfg.retrieval.rrf_k)[:k]
 
     def rerank(self, query: str, hits: list[Hit], k: int) -> list[Hit]:
@@ -78,12 +100,12 @@ class Retriever:
         scores = self.reranker.predict(pairs, activation_fn=torch.nn.Sigmoid(), batch_size=16)
         return top_k([c.id for c in chunks], np.asarray(scores), k)
 
-    def search(self, query: str, mode: Mode, k: int) -> list[Hit]:
+    def search(self, query: str, mode: Mode, k: int, contract_id: str | None = None) -> list[Hit]:
         if mode == "bm25":
-            return self.bm25(query, k)
+            return self.bm25(query, k, contract_id)
         if mode == "dense":
-            return self.dense(query, k)
+            return self.dense(query, k, contract_id)
         if mode == "hybrid":
-            return self.hybrid(query, k)
-        fused = self.hybrid(query, self.cfg.retrieval.rerank_k)
+            return self.hybrid(query, k, contract_id)
+        fused = self.hybrid(query, self.cfg.retrieval.rerank_k, contract_id)
         return self.rerank(query, fused, k)

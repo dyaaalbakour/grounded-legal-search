@@ -81,6 +81,15 @@ class JudgesConfig(BaseModel):
     entailment_threshold: float
 
 
+class AgentConfig(BaseModel):
+    model: str
+    max_tool_calls: int
+    max_prompt_tokens: int
+    max_answer_calls: int
+    search_k: int
+    max_k: int
+
+
 class Config(BaseModel):
     seed: int
     paths: Paths
@@ -90,6 +99,7 @@ class Config(BaseModel):
     llm: LLMConfig
     verify: VerifyConfig
     judges: JudgesConfig
+    agent: AgentConfig
 
 
 def load_config(path: Path = DEFAULT_CONFIG) -> Config:

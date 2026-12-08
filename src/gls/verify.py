@@ -112,6 +112,16 @@ class EntailmentModel:
         return [float(p[self.entailment_index]) for p in probs]
 
 
+def add_entailment(
+    checked: list[CheckedSentence], shown: dict[str, str], nli: EntailmentModel, min_quote_chars: int
+) -> None:
+    """The V7 check: set P(entailment) on every sentence that kept a valid citation."""
+    to_check = [c for c in checked if c.chunk_ids]
+    pairs = [(premise(c, shown, min_quote_chars), c.text) for c in to_check]
+    for c, p in zip(to_check, nli.entailment(pairs)):
+        c.entailment = p
+
+
 def pre_generation_abstain(top_rerank_score: float, threshold: float) -> bool:
     """Gate 1: decline before generating if even the best chunk looks irrelevant."""
     return top_rerank_score < threshold

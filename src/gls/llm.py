@@ -2,7 +2,8 @@
 
 Every response is cached under data/cache/llm/, keyed by model, messages and request parameters,
 so reruns are free and repeatable. The cache stores the original token counts, cost and latency,
-so a cached rerun still reports what the call really cost.
+so a cached rerun still reports what the call really cost. Tool definitions, when given, are part of
+the key, and the model's tool calls are cached with the response.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import json
 import os
 import threading
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from functools import cached_property
 from pathlib import Path
 
@@ -32,6 +33,7 @@ class LLMResponse:
     cost_usd: float
     latency_s: float
     cached: bool = False
+    tool_calls: list[dict] = field(default_factory=list)  # {"id", "name", "arguments" (a JSON string)}
 
 
 def cache_key(model: str, messages: list[dict], params: dict) -> str:
@@ -55,7 +57,12 @@ class LLM:
         return OpenAI(base_url=self.cfg.base_url, api_key=key, max_retries=3, timeout=180)
 
     def params(
-        self, model: str, response_format: dict | None, reasoning_effort: str | None, max_tokens: int | None = None
+        self,
+        model: str,
+        response_format: dict | None,
+        reasoning_effort: str | None,
+        max_tokens: int | None = None,
+        tools: list[dict] | None = None,
     ) -> dict:
         params = {
             "temperature": self.cfg.temperature,
@@ -66,6 +73,8 @@ class LLM:
         }
         if response_format:
             params["response_format"] = response_format
+        if tools:
+            params["tools"] = tools
         return params
 
     def cache_path(
@@ -76,9 +85,10 @@ class LLM:
         reasoning_effort: str | None = None,
         max_tokens: int | None = None,
         run: int = 1,
+        tools: list[dict] | None = None,
     ) -> Path:
         """`run` above 1 gives a repeat of the same request its own cache entry (it is never sent)."""
-        params = self.params(model, response_format, reasoning_effort, max_tokens)
+        params = self.params(model, response_format, reasoning_effort, max_tokens, tools)
         if run > 1:
             params = params | {"run": run}
         return self.cache_dir / f"{cache_key(self.cfg.resolve(model), messages, params)}.json"
@@ -91,11 +101,12 @@ class LLM:
         reasoning_effort: str | None = None,
         max_tokens: int | None = None,
         run: int = 1,
+        tools: list[dict] | None = None,
     ) -> LLMResponse:
-        path = self.cache_path(model, messages, response_format, reasoning_effort, max_tokens, run)
+        path = self.cache_path(model, messages, response_format, reasoning_effort, max_tokens, run, tools)
         if path.exists():
             return LLMResponse(**{**json.loads(path.read_text()), "cached": True})
-        params = self.params(model, response_format, reasoning_effort, max_tokens)
+        params = self.params(model, response_format, reasoning_effort, max_tokens, tools)
         response = self._call(self.cfg.resolve(model), messages, params)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")  # threads may write the same key
@@ -111,8 +122,9 @@ class LLM:
         latency = time.perf_counter() - start
         usage = resp.usage
         details = usage.completion_tokens_details if usage else None
+        message = resp.choices[0].message
         return LLMResponse(
-            content=resp.choices[0].message.content or "",
+            content=message.content or "",
             model=resp.model,
             provider=(resp.model_extra or {}).get("provider"),
             prompt_tokens=usage.prompt_tokens if usage else 0,
@@ -120,4 +132,9 @@ class LLM:
             reasoning_tokens=(details.reasoning_tokens or 0) if details else 0,
             cost_usd=float((usage.model_extra or {}).get("cost") or 0.0) if usage else 0.0,
             latency_s=latency,
+            tool_calls=[
+                {"id": t.id, "name": t.function.name, "arguments": t.function.arguments}
+                for t in message.tool_calls or []
+                if t.type == "function"
+            ],
         )

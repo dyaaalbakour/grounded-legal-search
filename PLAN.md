@@ -162,6 +162,8 @@ V6 to V8 post-process the same V5 generations, so they cost nothing extra and di
 
 ## P2 (only if I ask): agent against fixed pipeline
 
+As built (2026-12-08): a plain-Python ReAct loop with native tool calling instead of Pydantic AI, so its calls go through the project's LLM cache; an `answer` tool that runs generate.py's cited answer and V8's checks; no comparison with V8 yet.
+
 - A Pydantic AI agent with tools: `search(query, k)` (hybrid plus rerank), `get_chunk(chunk_id)` and `list_contracts(name_contains)`. Its output type is the same cited-answer model, and it goes through the same validator, entailment check and abstention gate.
 - Step limit (for example 6 tool calls) and a token budget.
 - Compare with V8 on the same 30 questions: the automatic metrics above, average tool calls, tokens, cost and latency per question. Report where the agent did better (for example vague contract names that need a lookup) and where it did worse.

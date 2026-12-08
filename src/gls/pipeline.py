@@ -43,10 +43,10 @@ from gls.testset import Question, load_testset
 from gls.verify import (
     CheckedSentence,
     EntailmentModel,
+    add_entailment,
     check_citations,
     post_verification_abstain,
     pre_generation_abstain,
-    premise,
 )
 
 VARIANTS = {
@@ -226,10 +226,7 @@ class Runner:
         checked = [check_citations(s, shown) for s in gen.cited.sentences] if gen.cited else []
         validate_s = perf_counter() - start
         start = perf_counter()
-        to_check = [c for c in checked if c.chunk_ids]
-        pairs = [(premise(c, shown, self.cfg.verify.min_quote_chars), c.text) for c in to_check]
-        for c, p in zip(to_check, self.nli.entailment(pairs)):
-            c.entailment = p
+        add_entailment(checked, shown, self.nli, self.cfg.verify.min_quote_chars)
         entail_s = perf_counter() - start
         top_score = retrieval.hits[0].score if retrieval.hits else 0.0
         answers = ladder(gen.cited, checked, top_score, self.cfg.verify)

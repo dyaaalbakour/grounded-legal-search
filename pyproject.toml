@@ -32,6 +32,7 @@ gls-label = "gls.label:main"
 gls-judge = "gls.judges:main"
 gls-agreement = "gls.agreement:main"
 gls-report = "gls.report:main"
+gls-agent = "gls.agent:main"
 
 [build-system]
 requires = ["setuptools>=42", "wheel"]

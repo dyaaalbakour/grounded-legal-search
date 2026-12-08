@@ -1,7 +1,8 @@
 # grounded-legal-search: Claude context
 
 Experiments in grounded question answering over CUAD contracts, measured component by component (ablation V1 to V8),
-plus (P1) agreement between automatic judges and hand labels. `PLAN.md` is the spec.
+plus (P1) agreement between automatic judges and hand labels, and (P2) a ReAct agent over the same
+tools. `PLAN.md` is the spec.
 
 ## Commands
 
@@ -19,6 +20,8 @@ make judge       # gls-judge: DeepEval faithfulness + DAG per judge model (2 run
 uv run gls-judge --dry-run           # estimated calls/cost from earlier scored tasks; no API calls
 uv run gls-judge --limit 2 --runs 1  # a small paid sample to measure cost per task
 make report      # gls-agreement (agreement.json/csv, disagreements.md) then gls-report (results/report.md)
+make agent Q=q19                # gls-agent: the P2 ReAct agent on one test-set question, with its trace
+uv run gls-agent "any question"  # or on a question of your own (each run costs about $0.001)
 ```
 
 ## Layout
@@ -28,7 +31,8 @@ mapping), `index.py`, `retrieve.py` (BM25, dense, RRF, rerank), `llm.py` (OpenRo
 cache), `generate.py` (prompts, cited-answer schema), `verify.py` (citation validator, NLI check,
 gates), `pipeline.py` (ladder, run, tune), `metrics.py`, `testset.py`, `viewer.py` (+
 `viewer_template.html`). P1: `items.py` (the 60 blind V4/V8 items, seeded order), `label.py`,
-`judges.py`, `agreement.py`, `report.py` (writes `results/report.md`; the README links to it).
+`judges.py`, `agreement.py`, `report.py` (writes `results/report.md`; the README links to it). P2:
+`agent.py` (ReAct loop, the tools `list_contracts`, `search`, `get_chunk`, `answer`, and the CLI).
 
 ## Conventions
 
@@ -71,3 +75,10 @@ gates), `pipeline.py` (ladder, run, tune), `metrics.py`, `testset.py`, `viewer.p
 - 2026-12-08: the user changed P1 to two judge models (DeepSeek V4 Pro and Kimi K3) and measuring their
   agreement. `gls-agreement` works without hand labels (judge against judge, every rater pair, rerun
   stability) and adds the comparison with `data/labels.jsonl` only when labels exist.
+- 2026-12-08, P2: a plain-Python ReAct loop on `gls.llm` with native tool calling (tools are part of the
+  cache key), not Pydantic AI, so agent calls are cached and costed like every other call. The agent
+  model is `agent.model: flash` (DeepInfra fp8 supports tools and seed). `search` can be limited to
+  one contract (`Retriever` takes `contract_id`); `answer` runs generate.py's V5 prompt on the chosen
+  chunks, then V8's checks (`verify.add_entailment` is shared with the pipeline). The final answer is
+  the last `answer` result; without one the agent declines. Limits are in the `agent:` config
+  section. The user chose not to evaluate the agent against V8.

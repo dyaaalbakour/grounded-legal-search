@@ -71,3 +71,11 @@ judges:
   faithfulness_threshold: 0.5  # DeepEval's default
   dag_threshold: 0.7           # a DAG verdict of 7 out of 10 or more passes
   entailment_threshold: 0.5    # as verify.entailment_threshold
+
+agent:                         # P2: the ReAct agent (gls-agent)
+  model: flash                 # the LLM that runs the loop; its answer tool uses llm.generator
+  max_tool_calls: 6            # step limit per question
+  max_prompt_tokens: 40000     # token budget: prompt tokens over all the question's LLM calls
+  max_answer_calls: 2          # the answer tool may be called once more after a weak first answer
+  search_k: 8                  # passages a search returns by default (as retrieval.final_k)
+  max_k: 10

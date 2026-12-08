@@ -1,4 +1,7 @@
-.PHONY: install test data index testset run tune viewer label judge report
+.PHONY: install test data index testset run tune viewer label judge report agent
+
+# The test-set question `make agent` asks; override with make agent Q=q27.
+Q ?= q19
 
 install:
 	uv sync
@@ -33,3 +36,6 @@ judge:
 report:
 	uv run gls-agreement
 	uv run gls-report
+
+agent:
+	uv run gls-agent --qid $(Q)
