@@ -15,7 +15,7 @@ Recall and MRR are over the 20 answerable questions. Correct decline is over the
 | V3 | hybrid (RRF), plain answer | 0.80 | 0.80 | 0.54 |
 | V4 | + reranker, plain answer | 0.80 | 0.80 | 0.56 |
 
-### Answers (V1 to V7)
+### Answers (V4 to V7)
 
 **Citation validity** share of citations whose ID and quote pass the validator.
 
@@ -28,9 +28,6 @@ Cost and latency: tokens in and out, estimated cost, and seconds per question fo
 
 | Variant | Adds | Citation validity | Faithfulness (auto) | Correct decline | Wrong decline | Quote overlaps gold | $ per question | s per question |
 |---|---|---|---|---|---|---|---|---|
-| V1 | BM25, plain answer | – | 0.72 | 1.00 | 0.35 | – | 0.00020 | 0.72 |
-| V2 | dense, plain answer | – | 0.84 | 1.00 | 0.20 | – | 0.00019 | 0.76 |
-| V3 | hybrid (RRF), plain answer | – | 0.86 | 1.00 | 0.20 | – | 0.00018 | 0.77 |
 | V4 | + reranker, plain answer | – | 0.70 | 1.00 | 0.15 | – | 0.00022 | 1.18 |
 | V5 | + cited structured answer | 1.00 | 0.91 | 1.00 | 0.15 | 0.85 | 0.00027 | 1.91 |
 | V6 | + citation validator | 1.00 | 0.91 | 1.00 | 0.15 | 0.85 | 0.00027 | 1.91 |

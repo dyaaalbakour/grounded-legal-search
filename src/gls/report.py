@@ -28,6 +28,7 @@ VARIANT_NAMES = {
     "V7": "+ entailment check",
 }
 SPAN = f"{min(VARIANT_NAMES)} to {max(VARIANT_NAMES)}"
+ANSWER_ROWS = ["V4", "V5", "V6", "V7"]  # the user's choice for the answer table
 LABEL_COLUMNS = ["supported", "partly", "unsupported", "decline_correct", "decline_wrong"]
 
 # Column definitions for the answer table and notes on the checks, as the user wrote them.
@@ -90,7 +91,7 @@ def answer_table(v: dict[str, dict]) -> str:
         [k, VARIANT_NAMES[k], num(v[k]["citation_validity"]), num(v[k]["faithfulness_auto"]),
          num(v[k]["correct_abstain"]), num(v[k]["wrong_abstain"]), num(v[k]["correct_quote_auto"]),
          num(v[k]["cost_usd_per_q"], 5), num(v[k]["latency_s_per_q"])]
-        for k in VARIANT_NAMES
+        for k in ANSWER_ROWS
     ]
     headers = ["Variant", "Adds", "Citation validity", "Faithfulness (auto)", "Correct decline",
                "Wrong decline", "Quote overlaps gold", "$ per question", "s per question"]
@@ -479,7 +480,7 @@ def report(results: Path) -> str:
         "",
         retrieval_table(v),
         "",
-        f"### Answers ({SPAN})",
+        f"### Answers ({ANSWER_ROWS[0]} to {ANSWER_ROWS[-1]})",
         "",
         *ANSWER_COLUMNS,
         "",
