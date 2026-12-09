@@ -13,9 +13,11 @@ from pathlib import Path
 
 import click
 
-from gls.agreement import METRICS, MODELS
+from gls.agreement import METRICS, MODELS, dag_end
 from gls.config import load_config
 
+# V8 (abstention gates) is left out: its answers are V7's, apart from 3 declines Gate 1 makes before
+# generating, and counting those 3 as free made its cost look lower than what the experiment spent.
 VARIANT_NAMES = {
     "V1": "BM25, plain answer",
     "V2": "dense, plain answer",
@@ -24,9 +26,26 @@ VARIANT_NAMES = {
     "V5": "+ cited structured answer",
     "V6": "+ citation validator",
     "V7": "+ entailment check",
-    "V8": "+ abstention gates",
 }
+SPAN = f"{min(VARIANT_NAMES)} to {max(VARIANT_NAMES)}"
 LABEL_COLUMNS = ["supported", "partly", "unsupported", "decline_correct", "decline_wrong"]
+
+# Column definitions for the answer table and notes on the checks, as the user wrote them.
+ANSWER_COLUMNS = [
+    '**Citation validity** share of citations whose ID and quote pass the validator.',
+    '',
+    '**Faithfulness (auto)**: share of answer sentences the entailment model marks as supported.',
+    '',
+    '**Abstention (Correct/Wrong Decline)** : on the 10 unanswerable questions, the share correctly declined; on the 20 answerable ones, the share wrongly declined.',
+    '',
+    "**Quote overlaps gold** (automatic, rough): whether the answer's quotes overlap the gold span.",
+    'Cost and latency: tokens in and out, estimated cost, and seconds per question for each variant',
+]
+CHECK_NOTES = [
+    'V6 Citation validator. A quote must appear in a cited chunk that was shown, after normalising case, quote marks, dashes and spaces ("..." may join fragments). A citation needs at least one valid quote. Sentences left with no valid citation are dropped; if none remain, the answer becomes a decline',
+    '',
+    "V7 Entailment check (nli-deberta-v3-base). The premise is the sentence's own valid quotes, or its cited chunks if the quotes are under 40 characters. A sentence stays if P(entailment) ≥ 0.5; if none stay, the answer becomes a decline",
+]
 
 
 def num(x: object, digits: int = 2) -> str:
@@ -53,6 +72,10 @@ def read_json(path: Path) -> dict | None:
     return json.loads(path.read_text()) if path.exists() else None
 
 
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
 # --- tables ------------------------------------------------------------------------------
 
 
@@ -74,6 +97,61 @@ def answer_table(v: dict[str, dict]) -> str:
     return table(headers, rows)
 
 
+def mean_or_none(values: list[float]) -> float | None:
+    return sum(values) / len(values) if values else None
+
+
+def dag_fails(rows: list[dict]) -> list[int]:
+    """Where the DAG's failed items ended: not cited, wrong refusal, unsupported or off the question."""
+    ends = [dag_end(r) or {} for r in rows if r["passed"] is False]
+    cited = sum(e.get("node") == "cited" for e in ends)
+    refusal = sum(e.get("node") == "evidence" for e in ends)
+    return [cited, refusal, len(ends) - cited - refusal]
+
+
+def variant_judges_table(rows: list[dict]) -> str:
+    """DeepEval faithfulness and the DAG for every variant, from one judge model's single run."""
+    out = []
+    for k in VARIANT_NAMES:
+        mine = [r for r in rows if r["variant"] == k and r["error"] is None]
+        faith = [r for r in mine if r["judge"] == "faithfulness"]
+        dag = [r for r in mine if r["judge"] == "dag"]
+        out.append([
+            k, VARIANT_NAMES[k],
+            num(mean_or_none([float(r["passed"]) for r in faith])), num(mean_or_none([r["score"] for r in faith])),
+            num(mean_or_none([float(r["passed"]) for r in dag])), num(mean_or_none([r["score"] for r in dag])),
+            *map(str, dag_fails(dag)),
+            str(sum(r["variant"] == k and r["error"] is not None for r in rows)),
+        ])
+    headers = ["Variant", "Adds", "Faithfulness pass rate", "Faithfulness mean", "DAG pass rate", "DAG mean",
+               "DAG fail: not cited", "DAG fail: wrong refusal", "DAG fail: unsupported or off-question", "Errors"]
+    return table(headers, out)
+
+
+def calls_cost(rows: list[dict]) -> float:
+    """What the judge calls behind these rows cost, counting a call shared by several rows once."""
+    return sum({key: cost for r in rows for key, cost in r.get("cost_by_call", {}).items()}.values())
+
+
+def variant_judges_section(rows: list[dict], judged: list[str]) -> list[str]:
+    """The per-variant table; judged names the variants the judge section below scored too."""
+    rows = [r for r in rows if r["variant"] in VARIANT_NAMES]
+    model = MODELS.get(rows[0]["model"], rows[0]["model"])
+    same = f"; the {' and '.join(judged)} rows are {model}'s first run in the judge tables below" if judged else ""
+    return [
+        f"### DeepEval by variant ({SPAN})",
+        "",
+        f"DeepEval faithfulness and the DAG scored every variant's 30 answers once, with {model} as the judge "
+        f"(`gls-judge-variants`). Faithfulness passes at 0.5 and the DAG at 0.7{same}. The DAG asks whether "
+        "every statement is cited, so it fails every plain answer of V1 to V4 at that step, and their DAG "
+        "passes are correct declines. The last DAG columns count where each failed item ended in the tree. "
+        f"The judge calls behind this table cost ${calls_cost(rows):.2f}.",
+        "",
+        variant_judges_table(rows),
+        "",
+    ]
+
+
 def labels_table(a: dict) -> str:
     rows = [[k, str(s["n"]), *(str(s[c]) for c in LABEL_COLUMNS), num(s["pass_rate"])] for k, s in a["labels"].items()]
     headers = ["Variant", "Labelled", "Supported", "Partly", "Unsupported", "Right decline", "Wrong decline",
@@ -85,9 +163,10 @@ def raters_table(a: dict) -> str:
     rows = []
     for r in a["raters"].values():
         p, st = r["pass_rate"], r["stability"] or {}
-        rows.append([r["label"], num(r["threshold"]), num(p["all"]), num(p["V4"]), num(p["V8"]),
+        rows.append([r["label"], num(r["threshold"]), num(p["all"]), *(num(p[k]) for k in a["variants"]),
                      num(st.get("same_verdict")), num(st.get("same_score")), str(r["errors"])])
-    headers = ["Judge", "Pass at", "Pass rate", "V4", "V8", "Same verdict on rerun", "Same score on rerun", "Errors"]
+    headers = ["Judge", "Pass at", "Pass rate", *a["variants"], "Same verdict on rerun", "Same score on rerun",
+               "Errors"]
     return table(headers, rows)
 
 
@@ -106,13 +185,13 @@ def models_table(a: dict) -> str:
 
 
 def models_slices_table(a: dict) -> str:
-    slices = ["V4", "V8", "answered", "declined"]
+    slices = [*a["variants"], "answered", "declined"]
     rows = []
     for pair in a["between_models"].values():
         cells = [pair["slices"][s] for s in slices]
         cells = [f"{num(c['agreement'])} ({num(c['kappa'])}), n={c['n']}" for c in cells]
         rows.append([METRICS[pair["metric"]], *cells])
-    return table(["Metric", "V4", "V8", "Answers only", "Declines only"], rows)
+    return table(["Metric", *a["variants"], "Answers only", "Declines only"], rows)
 
 
 def short(key: str) -> str:
@@ -165,16 +244,17 @@ def retrieval_point(v: dict[str, dict]) -> str:
 
 
 def caught_point(a: dict | None) -> str:
-    """The V8 declines that both DAG judges call wrong refusals although V5 had answered."""
+    """The checked variant's declines that both DAG judges call wrong refusals although V5 had answered."""
     if not a:
         return ""
+    checked = a["variants"][-1]
     models = {m for pair in a["between_models"].values() for m in (pair["a"], pair["b"]) if m.startswith("dag/")}
     hits = [r for r in a["dag_wrong_refusals"]
-            if r["variant"] == "V8" and r["v5_answered"] and len(r["models"]) == len(models)]
+            if r["variant"] == checked and r["v5_answered"] and len(r["models"]) == len(models)]
     if not hits:
         return ""
     qids = ", ".join(sorted(r["qid"] for r in hits))
-    return (f" Both DAG judges scored {len(hits)} of V8's declines as wrong refusals where V5 had answered "
+    return (f" Both DAG judges scored {len(hits)} of {checked}'s declines as wrong refusals where V5 had answered "
             f"({qids}): the check that removed those answers was wrong, and the LLM judges caught it.")
 
 
@@ -210,11 +290,11 @@ def never_fails(a: dict) -> list[str]:
     return [k for k, r in a["raters"].items() if r["pass_rate"]["all"] == 1.0]
 
 
-def disagreements_in(pair: dict) -> str:
+def disagreements_in(pair: dict, variants: list[str]) -> str:
     """The slices that hold all of a pair's disagreements, for example 'V4 declines'."""
     s = pair["slices"]
     off = s["all"]["fn"] + s["all"]["fp"]
-    names = {"V4": "V4", "V8": "V8", "answered": "answers", "declined": "declines"}
+    names = {k: k for k in variants} | {"answered": "answers", "declined": "declines"}
     return " ".join(name for key, name in names.items() if off and s[key]["fn"] + s[key]["fp"] == off)
 
 
@@ -225,7 +305,7 @@ def kappa_caveat(a: dict, pair: dict) -> str:
     why = (f"{never[0]} failed no item, and kappa against a judge that never fails is 0 by definition (chance "
            "agreement equals observed agreement)") if never else "fails are so rare that chance agreement is high"
     shared = "none in common, so every fail is a disagreement" if s["tp"] == 0 else f"{s['tp']} in common"
-    off, where = s["fn"] + s["fp"], disagreements_in(pair)
+    off, where = s["fn"] + s["fp"], disagreements_in(pair, a["variants"])
     return (
         f" Don't read much into the kappa of {num(s['kappa'])} for {METRICS[pair['metric']]}: {why}. "
         f"{ma.split()[0]} failed {s['fn'] + s['tp']} items and {mb.split()[0]} {s['fp'] + s['tp']}, {shared}"
@@ -261,13 +341,13 @@ def metric_point(a: dict) -> str:
 
 
 def labels_point(a: dict) -> str:
-    s = a["labels"]
+    s, (base, checked) = a["labels"], a["variants"]
     vs_me = {r["label"]: r["vs_me"]["all"] for r in a["raters"].values()}
     best = max(vs_me, key=lambda k: vs_me[k]["kappa"] if vs_me[k]["kappa"] is not None else -2)
     b = vs_me[best]
     return (
-        f"**My labels.** {num(s['V8']['pass_rate'])} of V8 items passed (a supported answer or a right decline) "
-        f"against {num(s['V4']['pass_rate'])} of V4. The judge closest to me was {best}: agreement "
+        f"**My labels.** {num(s[checked]['pass_rate'])} of {checked} items passed (a supported answer or a right "
+        f"decline) against {num(s[base]['pass_rate'])} of {base}. The judge closest to me was {best}: agreement "
         f"{num(b['agreement'])}, kappa {num(b['kappa'])}, catching {b['tp']} of my {b['tp'] + b['fn']} fails."
     )
 
@@ -285,15 +365,15 @@ def stability_point(a: dict, judges_meta: dict, run_meta: dict) -> str:
         f"**Stability and cost.** A second identical run (temperature 0, fixed seed) changed this share of verdicts: "
         f"{', '.join(flips) or 'not measured'}. {runs} run{'s' if runs > 1 else ''} over {judges_meta['items']} "
         f"answers took {calls} judge calls and cost {by_model}, against ${run_meta['total_cost_usd']:.2f} to "
-        "generate every answer for V1 to V8."
+        f"generate every answer for {SPAN}."
     )
 
 
 LIMITATIONS = [
     "30 questions: 20 answerable, 6 with the clause absent and 4 out of corpus. One question moves a rate "
     "by 0.05 or more, so most differences between neighbouring variants are within noise.",
-    "One labeller (me), if labels are present. The labelling tool hides the variant, but V8 answers carry "
-    "citations and quotes, so the format gives it away.",
+    "One labeller (me), if labels are present. The labelling tool hides the variant, but cited answers "
+    "carry citations and quotes, so the format gives it away.",
     "Two judges agreeing is not the same as two judges being right: without hand labels, judge agreement "
     "measures consistency, not accuracy.",
     "CUAD is US commercial contracts from SEC filings. Its gold spans are noisy and some texts carry OCR "
@@ -335,8 +415,8 @@ def judge_sections(a: dict) -> list[str]:
     out = [
         "### The judges",
         "",
-        "Each DeepEval metric ran with two judge models on the same 60 items (the V4 and V8 answers to the "
-        "30 questions), twice each; the entailment check needs no LLM.",
+        f"Each DeepEval metric ran with two judge models on the same {a['items']} items (the "
+        f"{' and '.join(a['variants'])} answers to the 30 questions), twice each; the entailment check needs no LLM.",
         "",
         raters_table(a),
         "",
@@ -359,7 +439,7 @@ def judge_sections(a: dict) -> list[str]:
     ]
     if a["labels"]:
         out += [
-            "### My labels (V4 against V8)",
+            f"### My labels ({' against '.join(a['variants'])})",
             "",
             labels_table(a),
             "",
@@ -399,11 +479,17 @@ def report(results: Path) -> str:
         "",
         retrieval_table(v),
         "",
-        "### Answers (V1 to V8)",
+        f"### Answers ({SPAN})",
+        "",
+        *ANSWER_COLUMNS,
         "",
         answer_table(v),
         "",
+        *CHECK_NOTES,
+        "",
     ]
+    judged = read_jsonl(results / "judges_variants.jsonl")
+    out += variant_judges_section(judged, a["variants"] if a else []) if judged else []
     points = [retrieval_point(v), verification_point(v, a)]
     if a and judges_meta:
         out += judge_sections(a)

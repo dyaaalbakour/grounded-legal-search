@@ -37,7 +37,7 @@ def row(item: str, judge: str, model: str, score: float, run: int = 1) -> dict:
 
 def test_analyse_compares_judge_models_without_labels_and_with_them():
     cfg = load_config()
-    items = [Item(f"i{n}", f"q{n}", "V8", "answerable", "Q?", "answered", None, [], []) for n in range(4)]
+    items = [Item(f"i{n}", f"q{n}", "V7", "answerable", "Q?", "answered", None, [], []) for n in range(4)]
     pro = [1.0, 1.0, 0.2, 0.2]
     kimi = [1.0, 0.2, 0.2, 0.2]
     rows = [row(f"i{n}", "dag", "pro", s) for n, s in enumerate(pro)]
@@ -48,6 +48,8 @@ def test_analyse_compares_judge_models_without_labels_and_with_them():
     assert (pair["tn"], pair["tp"], pair["fn"], pair["fp"]) == (1, 2, 0, 1)  # only Kimi fails i1
     assert result["raters"]["dag/kimi"]["stability"]["same_verdict"] == 0.75
     assert result["labels"] is None and "vs_me" not in result["raters"]["dag/pro"]
+    assert result["items"] == 4 and result["variants"] == ["V7"]
+    assert list(result["between_models"]["dag/pro vs dag/kimi"]["slices"]) == ["all", "V7", "answered", "declined"]
 
     labels = {f"i{n}": {"item": f"i{n}", "label": lab} for n, lab in enumerate(["supported", "partly", "partly", "supported"])}
     with_me = analyse(rows, labels, items, cfg)

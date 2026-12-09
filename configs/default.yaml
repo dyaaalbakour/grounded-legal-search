@@ -65,7 +65,8 @@ verify:
   min_surviving_fraction: 0.5  # post-verification gate
 
 judges:
-  variants: [V4, V8]           # labelled by hand (gls-label) and scored by every judge
+  variants: [V4, V7]           # labelled by hand (gls-label) and scored by every judge; V7, not V8,
+                               # whose answers are V7's apart from 3 declines Gate 1 makes before generating
   runs: 2                      # each DeepEval judge runs twice, uncached, to measure stability
   max_tokens: 4096             # DeepEval's truths extraction over 8 chunks can run long
   faithfulness_threshold: 0.5  # DeepEval's default

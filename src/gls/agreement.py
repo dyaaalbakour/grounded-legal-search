@@ -39,7 +39,6 @@ SWEEPS = {
     "entailment_v7": [0.1, 0.3, 0.5, 0.7, 0.9],
     "entailment_shown": [0.1, 0.3, 0.5, 0.7, 0.9],
 }
-SLICES = ("all", "V4", "V8", "answered", "declined")
 ME = "me"
 
 Verdicts = dict[str, bool]  # item -> pass
@@ -103,6 +102,16 @@ def passes(verdict: dict, threshold: float) -> bool | None:
     return verdict["score"] >= threshold
 
 
+def judged_variants(items: list[Item]) -> list[str]:
+    """The variants whose answers the judges scored (configs: judges.variants)."""
+    return sorted({item.variant for item in items})
+
+
+def slices(items: list[Item]) -> list[str]:
+    """Every item, each judged variant, then answers and declines."""
+    return ["all", *judged_variants(items), "answered", "declined"]
+
+
 def in_slice(item: Item, name: str) -> bool:
     if name == "all":
         return True
@@ -162,7 +171,7 @@ def scores(rater: Verdicts, reference: Verdicts, items: list[Item], slice_name: 
 
 def pass_rates(v: Verdicts, items: list[Item]) -> dict[str, float | None]:
     out = {}
-    for name in ("all", "V4", "V8"):
+    for name in ("all", *judged_variants(items)):
         sel = [v[i.item] for i in items if i.item in v and in_slice(i, name)]
         out[name] = ratio(sum(sel), len(sel))
     return out
@@ -180,7 +189,7 @@ def stability(run1: dict[str, dict], run2: dict[str, dict], threshold: float) ->
 
 def label_summary(labels: dict[str, dict], items: list[Item]) -> dict[str, dict]:
     out = {}
-    for variant in sorted({item.variant for item in items}):
+    for variant in judged_variants(items):
         rows = [labels[i.item]["label"] for i in items if i.variant == variant and i.item in labels]
         counts = {k: rows.count(k) for k in ("supported", "partly", "unsupported", "decline_correct", "decline_wrong")}
         out[variant] = {"n": len(rows), **counts, "pass_rate": ratio(sum(map(human_pass, rows)), len(rows))}
@@ -202,7 +211,7 @@ def rater_summary(key: str, runs: dict[int, RunRows], items: list[Item], me: Ver
     }
     if me:
         v = verdicts_at(run1, threshold)
-        summary["vs_me"] = {s: asdict(scores(v, me, items, s)) for s in SLICES}
+        summary["vs_me"] = {s: asdict(scores(v, me, items, s)) for s in slices(items)}
         summary["sweep_vs_me"] = [
             {"threshold": t, **asdict(scores(verdicts_at(run1, t), me, items))} for t in SWEEPS[metric_of(key)]
         ]
@@ -223,7 +232,7 @@ def head_to_head(a: dict[str, dict], b: dict[str, dict], items: list[Item], judg
     shared = [i for i in a if i in b and not a[i]["error"] and not b[i]["error"]]
     va, vb = verdicts_at(a, threshold), verdicts_at(b, threshold)
     return {
-        "slices": {s: asdict(scores(vb, va, items, s)) for s in SLICES},
+        "slices": {s: asdict(scores(vb, va, items, s)) for s in slices(items)},
         "same_score": ratio(sum(a[i]["score"] == b[i]["score"] for i in shared), len(shared)),
         "sweep": [
             {"threshold": t, **asdict(scores(verdicts_at(b, t), verdicts_at(a, t), items))} for t in SWEEPS[judge]
@@ -265,6 +274,8 @@ def analyse(rows: list[dict], labels: dict[str, dict], items: list[Item], cfg: C
     me = my_verdicts(labels) if labels else None
     raters = ({ME: me} if me else {}) | {k: verdicts_at(runs[1][k], t[metric_of(k)]) for k in keys}
     return {
+        "items": len(items),
+        "variants": judged_variants(items),
         "labels": label_summary(labels, items) if labels else None,
         "raters": {k: rater_summary(k, runs, items, me, cfg) for k in keys},
         "between_models": {

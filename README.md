@@ -5,7 +5,7 @@ fused with reciprocal rank fusion, a cross-encoder reranker, answers with a sour
 sentence, a citation validator, an entailment check per sentence, and abstention gates. An ablation
 adds one component at a time (V1 to V8) and measures what each adds on a 30-question test set.
 
-Then two judge models, DeepSeek V4 Pro and Kimi K3, scored the V4 and V8 answers with DeepEval
+Then two judge models, DeepSeek V4 Pro and Kimi K3, scored the V4 and V7 answers with DeepEval
 faithfulness and a DeepEval DAG metric, next to the pipeline's own entailment check, to measure how far
 the judges agree with each other and with themselves on a rerun. Hand labels (`make label`) are
 optional; when present, every judge is also compared with them.
@@ -25,7 +25,8 @@ cp .env.example .env    # add OPENROUTER_API_KEY
 make install
 make index testset run  # about 4 minutes on an M1; LLM responses are cached, so reruns are free
 make judge report       # both judge models (2 runs each), agreement, results/report.md; about $3.50 uncached
-make label              # optional: label the 60 V4 and V8 answers by hand, then make report
+make judge-variants report  # DeepSeek V4 Pro on every variant's answers, one run; about $1 uncached
+make label              # optional: label the 60 V4 and V7 answers by hand, then make report
 make viewer             # results/viewer.html: browse questions, answers and full contracts
 make chat               # chat with the ReAct agent (below); about $0.001 a message
 make agent Q=q19        # the agent on one test-set question, with its trace

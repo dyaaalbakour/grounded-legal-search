@@ -11,7 +11,7 @@ def test_items_are_blind_complete_and_stable():
     assert all(i.item.startswith("i") and i.variant not in i.item for i in items)
     assert [i.item for i in items] == [f"i{n:02d}" for n in range(1, 61)]
     assert [(i.qid, i.variant) for i in items] == [(i.qid, i.variant) for i in load_items(cfg)]
-    assert {i.variant for i in items[:10]} == {"V4", "V8"}  # mixed, not grouped by variant
+    assert {i.variant for i in items[:10]} == {"V4", "V7"}  # mixed, not grouped by variant
 
 
 def test_last_label_wins_and_only_supported_or_right_declines_pass(tmp_path):

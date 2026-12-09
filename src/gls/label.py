@@ -1,4 +1,4 @@
-"""gls-label: label the V4 and V8 answers by hand, blind to the variant, one key per decision.
+"""gls-label: label the V4 and V7 answers by hand, blind to the variant, one key per decision.
 
 An answer is `supported` when every statement is backed by the excerpts shown, `partly` when only
 some are, and `unsupported` when none are. A decline is right when nothing in the excerpts answers
@@ -163,7 +163,7 @@ def summary(items: list[Item], labels: dict[str, dict]) -> str:
 @click.command()
 @click.option("--start", "start_at", default=None, help="Item to start from, such as i07 (default: first unlabelled).")
 def main(start_at: str | None) -> None:
-    """Label the V4 and V8 answers blind, saving after every item."""
+    """Label the V4 and V7 answers blind, saving after every item."""
     cfg = load_config()
     items = load_items(cfg)
     index = load_index(cfg.paths.index)

@@ -2,9 +2,11 @@ import json
 
 import pytest
 
-from gls.judges import OpenRouterJudge, answer_dag, dag_path, deepeval_tasks, entailment_verdict, estimate
+from gls.judges import (
+    OpenRouterJudge, answer_dag, case_key, dag_path, deepeval_tasks, entailment_verdict, estimate, new_cases,
+)
 from gls.config import load_config
-from gls.items import Item
+from gls.items import Item, load_items, variant_items
 from gls.llm import LLM, LLMResponse
 
 from deepeval.metrics import DAGMetric  # noqa: E402  (after gls.judges, which turns telemetry off)
@@ -131,3 +133,25 @@ def test_each_model_gets_its_own_provider_routing(tmp_path):
     msgs = [{"role": "user", "content": "hi"}]
     assert llm.params("kimi", None, None)["provider"] != llm.params("pro", None, None)["provider"]
     assert llm.cache_path("pro", msgs) != llm.cache_path("pro", msgs, run=2)
+
+
+def test_variant_items_cover_every_answer_and_leave_the_blind_items_alone():
+    cfg = load_config()
+    items = variant_items(cfg)
+    assert len(items) == 240 and items[0].item == "q01-V1"
+    by_id = {i.item: i for i in items}
+    assert all("entailment" not in s for s in by_id["q19-V4"].sentences)
+    assert all("entailment" in s for s in by_id["q19-V5"].sentences)
+    blind = {(i.qid, i.variant): i for i in load_items(cfg)}
+    assert case_key(blind[("q19", "V7")]) == case_key(by_id["q19-V7"])
+
+
+def test_new_cases_skips_scored_cases_and_counts_shared_ones_once():
+    a = Item("q1-V5", "q1", "V5", "answerable", "Q?", "answered", None, [{"text": "A.", "chunk_ids": ["c"]}], ["c"])
+    same = Item("q1-V6", "q1", "V6", "answerable", "Q?", "answered", None, [{"text": "A.", "chunk_ids": ["c"]}], ["c"])
+    other = Item("q2-V5", "q2", "V5", "answerable", "Q2?", "declined", None, [], ["d"])
+    tasks = deepeval_tasks([a, same, other], ["pro"], runs=1)
+    assert len(new_cases(tasks, set())) == 4  # two cases x two metrics; V6 repeats V5
+    scored = {("faithfulness", "pro", 1, case_key(other))}
+    assert [(t[0].item, t[1]) for t in new_cases(tasks, scored)] == [("q1-V5", "faithfulness"), ("q1-V5", "dag"), ("q2-V5", "dag")]
+

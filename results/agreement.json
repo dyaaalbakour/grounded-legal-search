@@ -1,4 +1,9 @@
 {
+ "items": 60,
+ "variants": [
+  "V4",
+  "V7"
+ ],
  "labels": null,
  "raters": {
   "faithfulness/pro": {
@@ -8,7 +13,7 @@
    "pass_rate": {
     "all": 0.967,
     "V4": 0.933,
-    "V8": 1.0
+    "V7": 1.0
    },
    "stability": {
     "n": 60,
@@ -23,7 +28,7 @@
    "pass_rate": {
     "all": 1.0,
     "V4": 1.0,
-    "V8": 1.0
+    "V7": 1.0
    },
    "stability": {
     "n": 60,
@@ -38,7 +43,7 @@
    "pass_rate": {
     "all": 0.583,
     "V4": 0.4,
-    "V8": 0.767
+    "V7": 0.767
    },
    "stability": {
     "n": 60,
@@ -53,7 +58,7 @@
    "pass_rate": {
     "all": 0.6,
     "V4": 0.4,
-    "V8": 0.8
+    "V7": 0.8
    },
    "stability": {
     "n": 60,
@@ -68,7 +73,7 @@
    "pass_rate": {
     "all": 0.883,
     "V4": 0.767,
-    "V8": 1.0
+    "V7": 1.0
    },
    "stability": null
   },
@@ -79,7 +84,7 @@
    "pass_rate": {
     "all": 0.867,
     "V4": 0.767,
-    "V8": 0.967
+    "V7": 0.967
    },
    "stability": null
   }
@@ -112,7 +117,7 @@
      "fn": 2,
      "tn": 28
     },
-    "V8": {
+    "V7": {
      "n": 30,
      "agreement": 1.0,
      "kappa": null,
@@ -249,7 +254,7 @@
      "fn": 0,
      "tn": 12
     },
-    "V8": {
+    "V7": {
      "n": 30,
      "agreement": 0.9,
      "kappa": 0.706,
@@ -447,7 +452,7 @@
   {
    "item": "i30",
    "qid": "q24",
-   "variant": "V8",
+   "variant": "V7",
    "kind": "absent",
    "v5_answered": false,
    "models": [
@@ -458,7 +463,7 @@
   {
    "item": "i31",
    "qid": "q12",
-   "variant": "V8",
+   "variant": "V7",
    "kind": "answerable",
    "v5_answered": true,
    "models": [
@@ -469,7 +474,7 @@
   {
    "item": "i34",
    "qid": "q03",
-   "variant": "V8",
+   "variant": "V7",
    "kind": "answerable",
    "v5_answered": true,
    "models": [
@@ -480,7 +485,7 @@
   {
    "item": "i42",
    "qid": "q07",
-   "variant": "V8",
+   "variant": "V7",
    "kind": "answerable",
    "v5_answered": true,
    "models": [

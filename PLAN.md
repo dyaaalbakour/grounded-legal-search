@@ -136,7 +136,7 @@ V6 to V8 post-process the same V5 generations, so they cost nothing extra and di
 
 ### Labelling tool (`gls-label`)
 
-- Label two variants: **V4** (reranked, plain answer, no checks) and **V8** (the full pipeline). That is 60 items. Show them in random order without saying which variant they come from, so I am not biased.
+- Label two variants: **V4** (reranked, plain answer, no checks) and **V8** (the full pipeline). That is 60 items. As built (2026-12-09): V7 instead of V8, which the report leaves out because its answers are V7's apart from 3 declines that Gate 1 makes before generating. Show them in random order without saying which variant they come from, so I am not biased.
 - For each item, show the question, the answer and the retrieved or cited chunks, with gold evidence available on request.
 - I record, per answer: `supported` (every statement is backed by the shown sources), `partly`, or `unsupported`; and for unanswerable questions, whether it correctly declined. Optional free-text note.
 - Keyboard-only, saves after every item, resumable.
@@ -171,7 +171,7 @@ As built (2026-12-08): a plain-Python ReAct loop with native tool calling instea
 ## Report (`report.py` -> `results/report.md`)
 
 1. **Retrieval table:** V1 to V4, recall@10, MRR.
-2. **Answer table:** V1 to V8, citation validity, automatic faithfulness, correct abstention, wrong abstention, cost and latency per question.
+2. **Answer table:** V1 to V8 (as built: V1 to V7, plus DeepEval faithfulness and the DAG for each variant), citation validity, automatic faithfulness, correct abstention, wrong abstention, cost and latency per question.
 3. **My labels:** share of supported answers for V4 against V8.
 4. **Judge agreement table:** DeepEval faithfulness, DeepEval DAG and the entailment judge against my labels: agreement, kappa, precision and recall on failures, stability.
 5. **(P2) Agent against pipeline table.**

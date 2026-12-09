@@ -15,10 +15,11 @@ make run         # gls-run: V1 to V8, writes results/runs/V*.jsonl and results/v
 make tune        # gls-tune: threshold grid on the 10 split=tune questions (uses stored V5 outputs)
 uv run gls-run --dry-run   # retrieval metrics + count/cost of uncached LLM calls, no API calls
 make viewer      # results/viewer.html (committed, about 5 MB): questions, answers, full contracts
-make label       # gls-label: the user labels the 60 V4/V8 items blind into data/labels.jsonl (resumable)
+make label       # gls-label: the user labels the 60 V4/V7 items blind into data/labels.jsonl (resumable)
 make judge       # gls-judge: DeepEval faithfulness + DAG per judge model (2 runs each) + entailment
 uv run gls-judge --dry-run           # estimated calls/cost from earlier scored tasks; no API calls
 uv run gls-judge --limit 2 --runs 1  # a small paid sample to measure cost per task
+make judge-variants  # gls-judge-variants: faithfulness + DAG on every variant's answers (pro, 1 run); --dry-run
 make report      # gls-agreement (agreement.json/csv, disagreements.md) then gls-report (results/report.md)
 make chat                       # gls-agent: chat with the P2 ReAct agent (about $0.001 a message)
 make agent Q=q19                # the agent on one test-set question, with its trace, then exit
@@ -31,7 +32,7 @@ uv run gls-agent "any question"  # or one question of your own; --quiet hides th
 mapping), `index.py`, `retrieve.py` (BM25, dense, RRF, rerank), `llm.py` (OpenRouter client + disk
 cache), `generate.py` (prompts, cited-answer schema), `verify.py` (citation validator, NLI check,
 gates), `pipeline.py` (ladder, run, tune), `metrics.py`, `testset.py`, `viewer.py` (+
-`viewer_template.html`). P1: `items.py` (the 60 blind V4/V8 items, seeded order), `label.py`,
+`viewer_template.html`). P1: `items.py` (the 60 blind V4/V7 items, seeded order; `variant_items` for every variant), `label.py`,
 `judges.py`, `agreement.py`, `report.py` (writes `results/report.md`; the README links to it). P2:
 `agent.py` (the tools `list_contracts`, `search`, `get_chunk`, `answer`; one ReAct turn per user
 message; `Chat`; the interactive CLI).
@@ -71,7 +72,7 @@ message; `Chat`; the interactive CLI).
 - Judges (P1), as planned: the DAG follows PLAN.md's tree exactly, so its "every statement cited?"
   node fails every uncited V4 answer by construction (report it; per-variant slices show it).
   DeepEval faithfulness counts `borderline` claims as passing (its default). The entailment judge has
-  two forms, both free: `entailment_v7` (V7 premise; it passes every answered V8 item by construction,
+  two forms, both free: `entailment_v7` (V7 premise; it passes every answered V7 item by construction,
   since V7 already removed failing sentences) and `entailment_shown` (each sentence against all
   excerpts shown). Declines pass both. Hand labels pass `supported` and `decline_correct`.
 - 2026-12-08: the user changed P1 to two judge models (DeepSeek V4 Pro and Kimi K3) and measuring their
@@ -89,3 +90,10 @@ message; `Chat`; the interactive CLI).
   last checked `answer` result (plus the agent's note if it is not "done"), or the agent's own reply
   when it called no `answer`. Only user messages and the replies shown carry over between turns, not
   tool calls or search results. Limits (6 tool calls, 40k prompt tokens, 2 answers) are per message.
+- 2026-12-09: the user removed V8 from the report as noise. Its answers are V7's apart from 3
+  out-of-corpus declines that Gate 1 makes before generating (q27, q29, q30), and counting those as free
+  made V8 look cheaper than what the experiment spent. The report shows V1 to V7 (`report.VARIANT_NAMES`),
+  and P1 judges V4 and V7 (`judges.variants`). The pipeline, viewer and agent keep V8.
+- 2026-12-09: `gls-judge-variants` scores every variant with DeepSeek V4 Pro, one run, into
+  `results/judges_variants.jsonl`, for the report's "DeepEval by variant" table. It leaves
+  `judges.jsonl` alone and pays only for cases no earlier run scored (`judges.new_cases`).

@@ -38,7 +38,7 @@ from pydantic import BaseModel, ValidationError  # noqa: E402
 
 from gls.config import Config, load_config  # noqa: E402
 from gls.index import Index, load_index  # noqa: E402
-from gls.items import Item, load_items  # noqa: E402
+from gls.items import Item, load_items, variant_items  # noqa: E402
 from gls.llm import LLM, LLMResponse  # noqa: E402
 
 DEEPEVAL_JUDGES = ("faithfulness", "dag")
@@ -287,17 +287,21 @@ def deepeval_tasks(items: list[Item], models: list[str], runs: int) -> list[Task
     ]
 
 
-def run_all(items: list[Item], models: list[str], runs: int, cfg: Config) -> list[Verdict]:
+def run_tasks(tasks: list[Task], cfg: Config) -> list[Verdict]:
     llm, index = LLM(cfg.llm, cfg.paths.cache), load_index(cfg.paths.index)
     with ThreadPoolExecutor(max_workers=cfg.llm.max_workers) as pool:
-        verdicts = list(pool.map(lambda t: run_deepeval(t, llm, index, cfg), deepeval_tasks(items, models, runs)))
+        return list(pool.map(lambda t: run_deepeval(t, llm, index, cfg), tasks))
+
+
+def run_all(items: list[Item], models: list[str], runs: int, cfg: Config) -> list[Verdict]:
+    verdicts = run_tasks(deepeval_tasks(items, models, runs), cfg)
     threshold = cfg.judges.entailment_threshold
     verdicts += [entailment_verdict(item, name, threshold) for name in ENTAILMENT_JUDGES for item in items]
     return sorted(verdicts, key=lambda v: (v.judge, v.model, v.run, v.item))
 
 
-def read_verdicts(cfg: Config) -> list[dict]:
-    path = cfg.paths.results / "judges.jsonl"
+def read_verdicts(cfg: Config, name: str = "judges.jsonl") -> list[dict]:
+    path = cfg.paths.results / name
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
@@ -381,8 +385,8 @@ def write(verdicts: list[Verdict], items: list[Item], models: list[str], runs: i
 @click.option("--dry-run", is_flag=True, help="Print the task count and estimated cost, then stop.")
 @click.option("--yes", is_flag=True, help="Skip the cost confirmation.")
 def main(limit: int | None, runs: int | None, dry_run: bool, yes: bool) -> None:
-    """Score the V4 and V8 answers with DeepEval faithfulness and a DeepEval DAG (one run per judge
-    model and repeat), plus the entailment check."""
+    """Score the V4 and V7 answers (judges.variants) with DeepEval faithfulness and a DeepEval DAG (one
+    run per judge model and repeat), plus the entailment check."""
     cfg = load_config()
     items = load_items(cfg)[:limit]
     models, runs = cfg.llm.judges, runs or cfg.judges.runs
@@ -403,3 +407,69 @@ def main(limit: int | None, runs: int | None, dry_run: bool, yes: bool) -> None:
             f"{t['calls']} calls ({t['cached_calls']} cached), ${t['cost_usd']}"
         )
     click.echo(f"Wrote results/judges.jsonl and results/judges_meta.json; total ${meta['total_cost_usd']}")
+
+
+# --- every variant, one judge model (gls-judge-variants) ---------------------------------
+
+VARIANT_VERDICTS = "judges_variants.jsonl"
+
+
+def case_key(item: Item) -> tuple:
+    """What a DeepEval test case is built from: equal keys send the same prompts, so they hit the cache."""
+    return item.question, item.text, tuple(item.shown)
+
+
+def scored_keys(cfg: Config) -> set[tuple]:
+    """(metric, model, run, case) for every case an earlier run scored without error.
+
+    Rows are matched to answers by question and variant, not by item ID: a blind ID (i01) names
+    another answer once judges.variants changes.
+    """
+    items = {(i.qid, i.variant): i for i in variant_items(cfg)}
+    rows = read_verdicts(cfg) + read_verdicts(cfg, VARIANT_VERDICTS)
+    return {
+        (r["judge"], r["model"], r["run"], case_key(items[(r["qid"], r["variant"])]))
+        for r in rows
+        if r["error"] is None and r["judge"] in DEEPEVAL_JUDGES and (r["qid"], r["variant"]) in items
+    }
+
+
+def new_cases(tasks: list[Task], scored: set[tuple]) -> list[Task]:
+    """The tasks no earlier run scored, counting a case that several variants share once."""
+    seen, fresh = set(scored), []
+    for task in tasks:
+        item, name, model, run = task
+        key = (name, model, run, case_key(item))
+        if key not in seen:
+            seen.add(key)
+            fresh.append(task)
+    return fresh
+
+
+@click.command()
+@click.option("--model", default=None, help="Judge model (default: the first of llm.judges, DeepSeek V4 Pro).")
+@click.option("--dry-run", is_flag=True, help="Print the task count and estimated cost, then stop.")
+@click.option("--yes", is_flag=True, help="Skip the cost confirmation.")
+def variants_main(model: str | None, dry_run: bool, yes: bool) -> None:
+    """Score every variant's answers with DeepEval faithfulness and the DAG: one judge model, one run.
+    Answers equal to ones already scored (the judged V4 and V7 items, V6's equal to V5's) come from the cache.
+    The report shows V1 to V7."""
+    cfg = load_config()
+    model = model or cfg.llm.judges[0]
+    items = variant_items(cfg)
+    tasks = deepeval_tasks(items, [model], 1)
+    fresh = new_cases(tasks, scored_keys(cfg))
+    click.echo(
+        f"{len(items)} answers x {len(DEEPEVAL_JUDGES)} metrics with {model}: {len(tasks)} tasks, "
+        f"{len(fresh)} not scored before: " + json.dumps(estimate(fresh, cfg, read_verdicts(cfg)))
+    )
+    if dry_run:
+        return
+    if fresh and not yes:
+        click.confirm("Uncached judge calls will be billed. Go ahead?", abort=True)
+    run_tasks(fresh, cfg)  # each new case once, so cases that variants share are not billed twice
+    rows = [asdict(v) for v in run_tasks(tasks, cfg)]  # now all from the cache
+    (cfg.paths.results / VARIANT_VERDICTS).write_text("".join(json.dumps(r) + "\n" for r in rows))
+    errors = sum(r["error"] is not None for r in rows)
+    click.echo(f"Wrote results/{VARIANT_VERDICTS}: {len(rows)} verdicts, {errors} errors, calls behind them ${unique_cost(rows)}")
+
